@@ -158,6 +158,12 @@ func (sb *spanBuilder) colorLink(dest string) Color {
 
 // build makes the paragraph of block i, of base style s.
 func (sb *spanBuilder) build(p *para, base spanStyle) {
+	sb.buildRange(p, base, 0, len(sb.d.Inlines(sb.block)))
+}
+
+// buildRange makes the paragraph p from the top-level inlines [from, to)
+// of block i, in base style s.
+func (sb *spanBuilder) buildRange(p *para, base spanStyle, from, to int) {
 	*p = para{resolvers: sb.resolvers, linkColor: sb.linkColor != nil, lines: sb.lines}
 	sb.p = p
 	sb.in = sb.d.Inlines(sb.block)
@@ -166,7 +172,7 @@ func (sb *spanBuilder) build(p *para, base spanStyle) {
 	sb.cur, sb.curLink = nil, 0
 	sb.codeEnd = 0
 	sb.codeBox = 0
-	sb.inlines(0, len(sb.in), base)
+	sb.inlines(from, to, base)
 }
 
 // add adds text, which comes from the source's [src, end) (exact when it
