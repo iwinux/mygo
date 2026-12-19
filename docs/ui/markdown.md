@@ -344,7 +344,10 @@ Images show their description until `LoadImage` loads them on a background
 goroutine; without `LoadImage`, views load nothing from the network or disk.
 `markdown.FileImages(dir)` loads PNG, JPEG, GIF, and SVG files relative to
 `dir`. A paragraph containing only images displays them at their natural size,
-up to the width of the view, keeping their shape as they shrink:
+up to the width of the view, keeping their shape as they shrink. An image
+standing alone on a line of its own within a paragraph shows as one too,
+splitting the paragraph's text above and below it, as GitHub draws it; an image
+within a line of text shows its alt text:
 
 ```go
 opts.LoadImage = markdown.FileImages(filepath.Dir(docPath))

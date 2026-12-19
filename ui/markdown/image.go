@@ -170,13 +170,14 @@ func (st *viewState) image(c *ui.Context, url string) ui.Reader[ui.ImageSource] 
 	return out
 }
 
-// images makes a paragraph of images alone: each as large as it is, at
-// most as wide as the view, its description showing until it loads.
-func (st *viewState) images(c *ui.Context, r *blockRow) {
+// images makes a paragraph of images alone, or the images on lines of
+// their own within a paragraph: each as large as it is, at most as wide
+// as the view, its description showing until it loads.
+func (st *viewState) images(c *ui.Context, r *blockRow, imgs *ui.Signal[[]imageRef]) {
 	th := &st.th
 	label := l10n.In(c.Locale()).Image()
 	ui.Column().Style(style.Gap(th.em(0.5)), style.Align(style.Start)).Children(func() {
-		ui.For(r.imgs, func(ref imageRef) imageRef { return ref }, func(ref imageRef) {
+		ui.For(imgs, func(ref imageRef) imageRef { return ref }, func(ref imageRef) {
 			var src ui.Reader[ui.ImageSource]
 			if !ref.pending {
 				src = st.image(c, ref.dest)
