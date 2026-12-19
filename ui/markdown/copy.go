@@ -27,6 +27,9 @@ type elemNote struct {
 	row   *blockRow
 	chunk *codeChunk
 	line  int
+	// para is the paragraph of a text part split around images, nil for
+	// the row's own.
+	para *para
 }
 
 // elemInfo is where a text of the view is among its blocks: the block it
@@ -35,16 +38,23 @@ type elemNote struct {
 type elemInfo struct {
 	row         *blockRow
 	block, line int
+	para        *para
 }
 
 // note notes el, a text of block row r (of chunk of its code), for
 // copying, until it goes.
 func (st *viewState) note(el ui.Element, r *blockRow, chunk *codeChunk, line int) {
+	st.notePara(el, r, chunk, line, nil)
+}
+
+// notePara notes el, a text of block row r whose paragraph is p, or the
+// row's own when p is nil, for copying until it goes.
+func (st *viewState) notePara(el ui.Element, r *blockRow, chunk *codeChunk, line int, p *para) {
 	id := el.ID()
 	if st.elems == nil {
 		st.elems = map[uint64]elemNote{}
 	}
-	st.elems[id] = elemNote{el, r, chunk, line}
+	st.elems[id] = elemNote{el, r, chunk, line, p}
 	ui.OnCleanup(func() { delete(st.elems, id) })
 }
 
@@ -56,7 +66,7 @@ func (st *viewState) elem(id uint64) (elemInfo, bool) {
 	if !ok || n.row.pass != st.pass {
 		return elemInfo{}, false
 	}
-	inf := elemInfo{row: n.row, block: n.row.i, line: n.line}
+	inf := elemInfo{row: n.row, block: n.row.i, line: n.line, para: n.para}
 	if n.chunk != nil {
 		k := -1
 		if n.row.code != nil {
@@ -98,11 +108,17 @@ func (st *viewState) copyText(parts []ui.SelectedText) string {
 // without links' icons, which have no source, or their joiners.
 func (st *viewState) writeText(b *strings.Builder, inf elemInfo, p ui.SelectedText) {
 	text := runeSlice(p.Text, p.Start, p.End)
-	if inf.line != -1 || inf.row == nil || len(inf.row.para.objects) == 0 {
+	var objects []mathObject
+	switch {
+	case inf.para != nil:
+		objects = inf.para.objects
+	case inf.row != nil:
+		objects = inf.row.para.objects
+	}
+	if inf.line != -1 || len(objects) == 0 {
 		b.WriteString(text)
 		return
 	}
-	objects := inf.row.para.objects
 	src := st.doc.Source()
 	r := p.Start
 	for _, c := range text {
@@ -280,7 +296,11 @@ func (st *viewState) srcAt(inf elemInfo, r int, end bool) int {
 		return b.Start
 	}
 	if inf.row != nil && inf.row.built {
-		return inf.row.para.sourceAt(d.Source(), r, end)
+		p := inf.para
+		if p == nil {
+			p = &inf.row.para
+		}
+		return p.sourceAt(d.Source(), r, end)
 	}
 	return b.Start
 }

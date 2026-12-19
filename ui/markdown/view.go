@@ -569,6 +569,9 @@ type blockKey struct {
 	marker byte
 	// align is how a table's cell aligns its text.
 	align parser.Align
+	// split tells a paragraph with images standing alone on lines of
+	// their own, shown as parts around them.
+	split bool
 	// lang is a code block's language, which hooks of the options may
 	// make another way.
 	lang string
@@ -600,6 +603,9 @@ type blockRow struct {
 	para   para
 	pieces *ui.Signal[[]*pieceRow]
 	plain  *ui.Signal[string]
+	// parts are the text and images of a paragraph split around images
+	// that stand alone on their own lines, empty for one not split.
+	parts *ui.Signal[[]*paraPart]
 	// The blocks inside it, and their rows by key, made for the blocks
 	// that hold others.
 	kids   *ui.Signal[[]*blockRow]
@@ -710,7 +716,11 @@ func (st *viewState) keyOf(i int) blockKey {
 	k := blockKey{gen: st.gen, start: b.Start, kind: b.Kind, level: b.Level, ordered: b.Ordered, header: b.Header, alert: b.Alert}
 	switch b.Kind {
 	case parser.Paragraph:
-		k.images = imagesOnly(st.doc.Inlines(i))
+		in := st.doc.Inlines(i)
+		k.images = imagesOnly(in)
+		if !k.images {
+			_, k.split = splitPara(in)
+		}
 	case parser.List:
 		if b.Ordered {
 			k.marker = b.Marker
@@ -916,22 +926,118 @@ func (st *viewState) alphaOf(j int) float32 {
 	return 1
 }
 
-// syncPara makes the spans of the text of block j anew where it changed,
-// and reports whether it did.
-func (st *viewState) syncPara(r *blockRow, j int, base spanStyle) bool {
-	d := st.doc
-	b := d.Block(j)
-	d.Inlines(j) // their revision
-	if st.synced != nil {
-		st.texts = append(st.texts, textRow{r, j})
+// paraPart is a part of a paragraph split around images that stand alone
+// on their own lines: its text, or those images.
+type paraPart struct {
+	images bool
+	para   para
+	pieces *ui.Signal[[]*pieceRow]
+	imgs   *ui.Signal[[]imageRef]
+}
+
+func partKey(p *paraPart) *paraPart { return p }
+
+// paraPartDef is one part splitPara finds: a range [from, to) of a
+// paragraph's top-level inlines for its text, or the images on lines of
+// their own.
+type paraPartDef struct {
+	from, to int
+	images   []imageRef
+}
+
+// splitPara returns the parts of a paragraph's inlines split around the
+// images that stand alone on lines of their own, as GitHub draws them,
+// and reports whether it has any: a line of images and spaces is an
+// image part, and the lines around it text parts. The line breaks beside
+// such a line are not part of the text.
+func splitPara(in []parser.Inline) ([]paraPartDef, bool) {
+	hasImg := false
+	for k := 0; k < len(in); k = in[k].Next {
+		if in[k].Kind == parser.Image {
+			hasImg = true
+			break
+		}
 	}
-	fading := st.fade != nil && st.fade(max(b.End-1, b.Start)) < 1
-	if r.built && r.rev == b.Revision() && r.end == b.End && r.base == base && !r.para.fading && !fading && !b.Healed() && r.para.lines == st.o.PreserveLineBreaks && st.sameResolved(j, &r.para) {
-		return false
+	if !hasImg {
+		return nil, false
 	}
-	r.rev, r.end, r.base, r.built = b.Revision(), b.End, base, true
+	var lines [][]int
+	var cur []int
+	for k := 0; k < len(in); k = in[k].Next {
+		switch in[k].Kind {
+		case parser.SoftBreak, parser.LineBreak:
+			lines = append(lines, cur)
+			cur = nil
+		default:
+			cur = append(cur, k)
+		}
+	}
+	if len(cur) > 0 {
+		lines = append(lines, cur)
+	}
+	var parts []paraPartDef
+	var textFrom, textLast = -1, -1
+	var imgs []imageRef
+	hasText, hasImages := false, false
+	flushText := func() {
+		if textFrom >= 0 {
+			parts = append(parts, paraPartDef{from: textFrom, to: in[textLast].Next})
+			textFrom, textLast = -1, -1
+			hasText = true
+		}
+	}
+	flushImages := func() {
+		if len(imgs) > 0 {
+			parts = append(parts, paraPartDef{images: imgs})
+			imgs = nil
+			hasImages = true
+		}
+	}
+	for _, nodes := range lines {
+		var lineImgs []imageRef
+		only := len(nodes) > 0
+		for _, k := range nodes {
+			n := &in[k]
+			switch n.Kind {
+			case parser.Image:
+				lineImgs = append(lineImgs, imageRefOf(in, k))
+			case parser.Text:
+				if strings.TrimSpace(n.Text) != "" {
+					only = false
+				}
+			default:
+				only = false
+			}
+		}
+		if len(lineImgs) == 0 {
+			only = false
+		}
+		if only {
+			flushText()
+			imgs = append(imgs, lineImgs...)
+			continue
+		}
+		flushImages()
+		if len(nodes) == 0 {
+			continue
+		}
+		if textFrom < 0 {
+			textFrom = nodes[0]
+		}
+		textLast = nodes[len(nodes)-1]
+	}
+	flushText()
+	flushImages()
+	if !hasText || !hasImages {
+		return nil, false
+	}
+	return parts, true
+}
+
+// prepareSpan sets up the spanBuilder for block j in base style.
+func (st *viewState) prepareSpan(j int, base spanStyle) *spanBuilder {
 	sb := &st.sb
-	sb.d, sb.th, sb.block = d, &st.th, j
+	sb.d, sb.th, sb.block = st.doc, &st.th, j
 	sb.fade = st.fade
 	sb.notes = st.noteNumber
 	sb.base = st.th.FontSize
@@ -948,6 +1054,105 @@ func (st *viewState) syncPara(r *blockRow, j int, base spanStyle) bool {
 		sb.resolve = st.o.resolveInline
 	}
 	sb.lines = st.o.PreserveLineBreaks
+	return sb
+}
+
+// sameSplit reports whether the parts of a split paragraph still show
+// their text as they did.
+func (st *viewState) sameSplit(j int, parts []*paraPart) bool {
+	for _, part := range parts {
+		if part.images {
+			continue
+		}
+		if part.para.fading || part.para.lines != st.o.PreserveLineBreaks || !st.sameResolved(j, &part.para) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameResolvedRow reports whether the links of row r still resolve and
+// color as its paragraphs did.
+func (st *viewState) sameResolvedRow(j int, r *blockRow) bool {
+	if r.parts != nil {
+		if parts := r.parts.Peek(); len(parts) > 0 {
+			for _, part := range parts {
+				if !part.images && !st.sameResolved(j, &part.para) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return st.sameResolved(j, &r.para)
+}
+
+// syncSplit makes the parts of paragraph j follow its lines of images
+// and text.
+func (st *viewState) syncSplit(r *blockRow, j int, base spanStyle, defs []paraPartDef) {
+	old := r.parts.Peek()
+	same := len(old) == len(defs)
+	for k := 0; k < len(defs) && same; k++ {
+		if old[k].images != (defs[k].images != nil) {
+			same = false
+		}
+	}
+	parts := old
+	if !same {
+		parts = make([]*paraPart, len(defs))
+		for k, def := range defs {
+			parts[k] = &paraPart{images: def.images != nil}
+		}
+	}
+	for k, def := range defs {
+		part := parts[k]
+		if part.images {
+			if part.imgs == nil {
+				part.imgs = ui.NewSignalFunc(def.images, slices.Equal)
+			} else {
+				part.imgs.Set(def.images)
+			}
+			continue
+		}
+		sb := st.prepareSpan(j, base)
+		sb.buildRange(&part.para, base, def.from, def.to)
+		part.pieces = st.syncPiecesOf(r, &part.para, part.pieces)
+	}
+	if !same {
+		r.parts.Set(parts)
+	}
+}
+
+// syncPara makes the spans of the text of block j anew where it changed,
+// and reports whether it did.
+func (st *viewState) syncPara(r *blockRow, j int, base spanStyle) bool {
+	d := st.doc
+	b := d.Block(j)
+	d.Inlines(j) // their revision
+	if st.synced != nil {
+		st.texts = append(st.texts, textRow{r, j})
+	}
+	if r.key.split && r.parts == nil {
+		r.parts = ui.NewSignalFunc[[]*paraPart](nil, slices.Equal)
+	}
+	fading := st.fade != nil && st.fade(max(b.End-1, b.Start)) < 1
+	if r.built && r.rev == b.Revision() && r.end == b.End && r.base == base && !fading && !b.Healed() {
+		if r.key.split {
+			if st.sameSplit(j, r.parts.Peek()) {
+				return false
+			}
+		} else if !r.para.fading && r.para.lines == st.o.PreserveLineBreaks && st.sameResolved(j, &r.para) {
+			return false
+		}
+	}
+	r.rev, r.end, r.base, r.built = b.Revision(), b.End, base, true
+	if r.key.split {
+		if defs, ok := splitPara(d.Inlines(j)); ok {
+			st.syncSplit(r, j, base, defs)
+			return true
+		}
+	}
+	sb := st.prepareSpan(j, base)
 	sb.build(&r.para, base)
 	st.syncPieces(r)
 	if r.plain != nil {
@@ -1010,10 +1215,15 @@ func kindOf(p *para, pc piece) uint8 {
 // streaming in sets the words of its last piece alone. A settled view's
 // rows are fixed, without signals, and made anew as they change.
 func (st *viewState) syncPieces(r *blockRow) {
-	p := &r.para
+	r.pieces = st.syncPiecesOf(r, &r.para, r.pieces)
+}
+
+// syncPiecesOf makes pieces the rows of the pieces of paragraph p,
+// returning their signal.
+func (st *viewState) syncPiecesOf(block *blockRow, p *para, pieces *ui.Signal[[]*pieceRow]) *ui.Signal[[]*pieceRow] {
 	var cur []*pieceRow
-	if r.pieces != nil {
-		cur = r.pieces.Peek()
+	if pieces != nil {
+		cur = pieces.Peek()
 	}
 	keeps := func(k int, pc piece, from int) bool {
 		return k < len(cur) && cur[k].kind == kindOf(p, pc) && (!cur[k].fixed || cur[k].shows(p, pc, from))
@@ -1044,7 +1254,7 @@ func (st *viewState) syncPieces(r *blockRow) {
 	from = 0
 	for k, pc := range p.pieces {
 		row := rows[k]
-		row.block = r
+		row.block = block
 		if pc.link != 0 {
 			row.link = p.links[pc.link-1]
 			if row.tip != nil {
@@ -1067,11 +1277,12 @@ func (st *viewState) syncPieces(r *blockRow) {
 		}
 		from = pc.end
 	}
-	if r.pieces == nil {
-		r.pieces = ui.NewSignalFunc(rows, slices.Equal)
+	if pieces == nil {
+		pieces = ui.NewSignalFunc(rows, slices.Equal)
 	} else if !same {
-		r.pieces.Set(rows)
+		pieces.Set(rows)
 	}
+	return pieces
 }
 
 // shows reports whether row, fixed, shows piece pc of p, from span from.
@@ -1256,7 +1467,7 @@ func (st *viewState) followResolvers() {
 	ui.Effect(func() {
 		st.synced.Get()
 		for _, t := range st.texts {
-			if t.r.built && !st.sameResolved(t.j, &t.r.para) {
+			if t.r.built && !st.sameResolvedRow(t.j, t.r) {
 				ui.Untrack(func() struct{} {
 					st.tick.Update(func(n int) int { return n + 1 })
 					return struct{}{}
@@ -1376,7 +1587,19 @@ func (st *viewState) content(c *ui.Context, r *blockRow) {
 	switch r.key.kind {
 	case parser.Paragraph:
 		if r.key.images {
-			st.images(c, r)
+			st.images(c, r.imgs)
+			return
+		}
+		if r.key.split {
+			ui.Column().Style(style.Gap(th.em(th.BlockSpacing))).Children(func() {
+				ui.For(r.parts, partKey, func(part *paraPart) {
+					if part.images {
+						st.images(c, part.imgs)
+						return
+					}
+					st.richText(r, part.pieces, style.Attr{}, &part.para)
+				})
+			})
 			return
 		}
 		st.text(r, style.Attr{})
@@ -1440,14 +1663,20 @@ func (st *viewState) content(c *ui.Context, r *blockRow) {
 // elements are made anew only as pieces come or go: as a paragraph
 // streams in, its last piece's words change alone.
 func (st *viewState) text(r *blockRow, s style.Attr) ui.Element {
+	return st.richText(r, r.pieces, s, nil)
+}
+
+// richText makes a RichText of pieces, noting paragraph p for copying,
+// or the row's own when p is nil.
+func (st *viewState) richText(r *blockRow, pieces *ui.Signal[[]*pieceRow], s style.Attr, p *para) ui.Element {
 	el := ui.RichText(func() {
 		ui.Dynamic(func() {
-			for _, row := range r.pieces.Get() {
+			for _, row := range pieces.Get() {
 				st.piece(row)
 			}
 		})
 	}).Style(s)
-	st.note(el, r, nil, -1)
+	st.notePara(el, r, nil, -1, p)
 	return el
 }
 

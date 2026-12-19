@@ -93,14 +93,19 @@ func FileImages(dir string) func(url string) (ui.ImageSource, error) {
 	}
 }
 
+// imageRefOf returns the image of inline k.
+func imageRefOf(in []parser.Inline, k int) imageRef {
+	n := &in[k]
+	return imageRef{dest: n.Dest, alt: parser.PlainText(in[k+1 : n.Next]), title: n.Title, pending: n.Pending}
+}
+
 // syncImages makes the images of a paragraph of images alone follow it.
 func (st *viewState) syncImages(r *blockRow, j int) {
 	in := st.doc.Inlines(j)
 	var refs []imageRef
 	for k := 0; k < len(in); k = in[k].Next {
-		n := &in[k]
-		if n.Kind == parser.Image {
-			refs = append(refs, imageRef{dest: n.Dest, alt: parser.PlainText(in[k+1 : n.Next]), title: n.Title, pending: n.Pending})
+		if in[k].Kind == parser.Image {
+			refs = append(refs, imageRefOf(in, k))
 		}
 	}
 	if r.imgs == nil {
@@ -165,13 +170,14 @@ func (st *viewState) image(c *ui.Context, url string) ui.Reader[ui.ImageSource] 
 	return out
 }
 
-// images makes a paragraph of images alone: each as large as it is, at
-// most as wide as the view, its description showing until it loads.
-func (st *viewState) images(c *ui.Context, r *blockRow) {
+// images makes a paragraph of images alone, or the images on lines of
+// their own within a paragraph: each as large as it is, at most as wide
+// as the view, its description showing until it loads.
+func (st *viewState) images(c *ui.Context, imgs *ui.Signal[[]imageRef]) {
 	th := &st.th
 	label := l10n.In(c.Locale()).Image()
 	ui.Column().Style(style.Gap(th.em(0.5)), style.Align(style.Start)).Children(func() {
-		ui.For(r.imgs, func(ref imageRef) imageRef { return ref }, func(ref imageRef) {
+		ui.For(imgs, func(ref imageRef) imageRef { return ref }, func(ref imageRef) {
 			var src ui.Reader[ui.ImageSource]
 			if !ref.pending {
 				src = st.image(c, ref.dest)
