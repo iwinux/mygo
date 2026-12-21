@@ -350,6 +350,10 @@ type engine struct {
 	// does not ask the platform again.
 	sentInput    platform.TextInputState
 	sentInputSet bool
+	// keyboardShows counts the fingers' taps on the text input that had
+	// the focus already, each a request for the on-screen keyboard, which
+	// the user may have dismissed while the input kept the focus.
+	keyboardShows uint32
 	// unfocused says the window does not have the keyboard (inactive is
 	// whether it is drawn active, which it can be without); activeFn, set
 	// once a text input is made, follows it changing (caret.go); blink

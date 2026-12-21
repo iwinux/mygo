@@ -77,6 +77,7 @@ func (e *engine) updateTextInput() {
 		}
 	}
 	state := ed.inputState()
+	state.ShowKeyboard += e.keyboardShows
 	e.tellTextInput(e.windowInput(state))
 	e.updatePrimary(ed, state)
 }
