@@ -931,6 +931,7 @@ func (ed *editor) UnmarkText() {
 // composed in as it is.
 func (ed *editor) SetTextSelection(r ui.TextInputRange) {
 	ed.sync()
+	defer ed.afterInput()
 	ed.UnmarkText()
 	t := &ed.view.text
 	ed.setSels([]sel{ed.newSel(t.FromUTF16(r.Start), t.FromUTF16(r.End))}, revealFit)
