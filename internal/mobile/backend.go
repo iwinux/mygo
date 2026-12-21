@@ -322,6 +322,17 @@ func deliver(msg []byte, onUI bool) []byte {
 		}
 		early.Unlock()
 	}
+	if b.t == nil {
+		// Made before the host started Go: no loop runs until it does,
+		// and the host starts it on the UI thread, which may be the one
+		// sending this, so what waits is answered by no one, as above.
+		if !wire.EventWaits(op) {
+			b.mu.Lock()
+			b.events = append(b.events, event{msg: msg})
+			b.mu.Unlock()
+		}
+		return nil
+	}
 	if op == wire.EventSecretResult {
 		// Answered where it comes, for Secrets work before Run and off
 		// the main thread, which may be waiting in the read.

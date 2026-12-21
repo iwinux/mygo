@@ -234,6 +234,44 @@ func encodeEvent(f func(w *wire.Writer)) []byte {
 	return w.Buf
 }
 
+// A backend made before the host started Go, as a package's init that
+// loads a native module makes one, gives no answer to an event the UI
+// thread waits for, rather than wait for a loop the host starts on that
+// very thread, keeps what needs no answer, and takes the host as Go
+// starts. Until it did, such an app hung on its splash screen on Android.
+func TestBackendMadeBeforeTheHost(t *testing.T) {
+	old := current.Load()
+	t.Cleanup(func() { current.Store(old); theHost = nil })
+	theHost = nil
+	b := New()
+	answered := make(chan []byte, 1)
+	go func() {
+		answered <- deliver(encodeEvent(func(w *wire.Writer) {
+			w.Uvarint(wire.EventBackground)
+			w.Bool(false)
+		}), true)
+	}()
+	if reply := wait.For(t, "the waited event to return before the host starts Go", answered); reply != nil {
+		t.Errorf("an event sent before the host started Go was answered %v", reply)
+	}
+	deliver(encodeEvent(func(w *wire.Writer) {
+		w.Uvarint(wire.EventActive)
+		w.Bool(true)
+	}), true)
+	b.mu.Lock()
+	kept := len(b.events)
+	b.mu.Unlock()
+	if kept != 1 {
+		t.Errorf("%d events kept for the loop, want the one needing no answer", kept)
+	}
+	h := newFakeHost(t)
+	theHost = h
+	adoptHost()
+	if b.t == nil {
+		t.Fatal("the backend made before the host has no transport once Go starts")
+	}
+}
+
 // A handler of an event the UI thread waits for may make calls of the
 // host, which the UI thread runs while it waits.
 func TestCallWhileHostWaits(t *testing.T) {

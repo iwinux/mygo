@@ -18,11 +18,22 @@ func mainMain()
 // thread, once the host is there.
 func start() {
 	redirectOutput()
+	adoptHost()
 	if h, ok := theHost.(interface{ callHere(msg []byte) []byte }); ok {
 		askTimeZone(h)
 		registerEarlyFonts(h)
 	}
 	go runMain(mainMain)
+}
+
+// adoptHost gives the host to a backend made before the host started Go,
+// as by a package's init that loads a native module or asks the app
+// something: it had none to make its transport with. Before main runs,
+// which sees it.
+func adoptHost() {
+	if b := current.Load(); b != nil && b.t == nil {
+		b.t = newTransport(theHost)
+	}
 }
 
 // runMain runs main, the app's main function, on the goroutine it is
