@@ -88,6 +88,34 @@ func TestTouchTextHandles(t *testing.T) {
 	}
 }
 
+// A tap on the text input that has the focus asks for the on-screen
+// keyboard again, which the user may have dismissed (Android's Back)
+// while the input kept the focus; a tap that brings the focus asks as
+// the focus does.
+func TestTouchTextTapAgainShowsKeyboard(t *testing.T) {
+	withOverscroll(t, overscrollStretch)
+	tt, _ := textTester(t)
+	r := box(t, tt, "Note")
+	// Apart, so the second tap misses the caret's handle the first shows.
+	tap := func(x float32) {
+		t.Helper()
+		at := Point{r.X + x, r.Y + r.H/2}
+		tt.FingerDown(at)
+		tt.FingerUp(at)
+		tt.Advance(400 * time.Millisecond)
+	}
+	tap(10)
+	in := tt.TextInputState()
+	if !in.Active {
+		t.Fatal("a tap did not focus the input")
+	}
+	first := in.ShowKeyboard
+	tap(200)
+	if got := tt.TextInputState().ShowKeyboard; got == first {
+		t.Fatalf("a tap on the focused input left ShowKeyboard at %d", got)
+	}
+}
+
 // TestTouchTextTapCaret: a tap places the caret; another on it shows the
 // edit menu, and one more takes it away. On Android, the caret has a
 // handle for a while.

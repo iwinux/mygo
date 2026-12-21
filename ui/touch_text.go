@@ -313,6 +313,12 @@ func (f *fingers) textTapped() {
 	if id == 0 || e.n(id).flags&flagTextInput == 0 {
 		return
 	}
+	if id == t.tapFocus {
+		// Tapped again, it asks for the keyboard the user may have
+		// dismissed, as Android's TextView does.
+		e.keyboardShows++
+		e.updateTextInput()
+	}
 	c := f.textClient()
 	if c == nil {
 		return
