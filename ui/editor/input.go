@@ -951,6 +951,7 @@ func (ed *editor) SetTextSelection(r ui.TextInputRange) {
 	if ed.markedActive && len(ed.sels) == 1 && (ui.TextInputRange{Start: min(r.Start, r.End), End: max(r.Start, r.End)}) == ed.Selection().Range {
 		return
 	}
+	defer ed.afterInput()
 	ed.UnmarkText()
 	t := &ed.view.text
 	ed.setSels([]sel{ed.newSel(t.FromUTF16(r.Start), t.FromUTF16(r.End))}, revealFit)
