@@ -408,10 +408,24 @@ func (f *fingers) dragHandle(x, y float32) {
 }
 
 // magnify shows the system's magnifier over a finger at x, y, which moves
-// what is selected.
+// what is selected. While dragging a caret or selection handle, it centres
+// on the handle's line (when in view), as Android's and iOS's do, not the
+// line under the finger below it; once that scrolls out of view, or while
+// hold-dragging a word directly, it follows the finger.
 func (f *fingers) magnify(x, y float32) {
 	// The system's magnifier is in the window's DIPs, which a zoom scales.
 	at := f.e.windowPoint(Point{x, y})
+	if f.tx.held != handleNone {
+		if s, ok := f.ends(); ok {
+			if f.tx.held == handleStart && !s.caret {
+				if s.startShows {
+					at = f.e.windowPoint(Point{float32(s.start.X), float32(s.start.Y + s.start.H/2)})
+				}
+			} else if s.endShows {
+				at = f.e.windowPoint(Point{float32(s.end.X), float32(s.end.Y + s.end.H/2)})
+			}
+		}
+	}
 	f.touchSurface(func(s platform.TouchSurface) { s.ShowMagnifier(float64(at.X), float64(at.Y)) })
 	f.tx.caretAt = f.now()
 	f.e.mark(f.e.root, dirtyPaint)

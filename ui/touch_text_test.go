@@ -241,6 +241,241 @@ func TestTouchTextTapCaret(t *testing.T) {
 	}
 }
 
+// TestTouchTextMagnifierOnLine: the magnifier a finger drags a caret or
+// selection handle with shows the line the caret or handle is on, centred
+// there, not the finger below it.
+func TestTouchTextMagnifierOnLine(t *testing.T) {
+	withOverscroll(t, overscrollBounce)
+	t.Run("selection handles", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			held int
+		}{{"end handle", handleEnd}, {"start handle", handleStart}} {
+			t.Run(tc.name, func(t *testing.T) {
+				tt, _ := textTester(t)
+				r := box(t, tt, "Note")
+				at := Point{r.X + r.W*0.75 - 100, r.Y + r.H/2}
+				tt.FingerDown(at)
+				tt.Advance(600 * time.Millisecond)
+				tt.FingerUp(at)
+				tt.Frame()
+				f := tt.e.touch.(*fingers)
+				_, start, end, _, ok := f.handles()
+				if !ok {
+					t.Fatal("no handles after holding a word")
+				}
+				from, wantHandle := Point{float32(end.X), float32(end.Y + end.H)}, handleEnd
+				if tc.held == handleStart {
+					from, wantHandle = Point{float32(start.X), float32(start.Y + start.H)}, handleStart
+				}
+				if h := f.handleAt(from.X, from.Y); h != wantHandle {
+					t.Fatalf("a finger at %v takes handle %d, want %d", from, h, wantHandle)
+				}
+				to := Point{from.X - 20, from.Y}
+				tt.FingerDown(from)
+				tt.FingerMove(Point{(from.X + to.X) / 2, from.Y})
+				tt.FingerMove(to)
+				_, a, b, _, ok := f.handles()
+				if !ok {
+					t.Fatal("no handles as the handle drags")
+				}
+				want := Point{float32(b.X), float32(b.Y + b.H/2)}
+				if tc.held == handleStart {
+					want = Point{float32(a.X), float32(a.Y + a.H/2)}
+				}
+				mag, ok := tt.Magnifier()
+				if !ok {
+					t.Fatal("no magnifier as the handle drags")
+				}
+				if abs32(mag.X-want.X) > 0.01 || abs32(mag.Y-want.Y) > 0.01 {
+					t.Errorf("magnifier at %v, want the handle's line at %v (finger %v)", mag, want, to)
+				}
+				tt.FingerUp(to)
+				tt.Frame()
+			})
+		}
+	})
+	t.Run("caret handle", func(t *testing.T) {
+		withOverscroll(t, overscrollStretch)
+		tt, _ := textTester(t)
+		r := box(t, tt, "Note")
+		tap := func(p Point) {
+			tt.FingerDown(p)
+			tt.Advance(50 * time.Millisecond)
+			tt.FingerUp(p)
+			tt.Advance(16 * time.Millisecond)
+		}
+		tap(Point{r.X + 10, r.Y + r.H/2})
+		tap(Point{r.X + r.W/2, r.Y + r.H/2})
+		f := tt.e.touch.(*fingers)
+		_, _, end, _, ok := f.handles()
+		if !ok || !f.caretHandle() {
+			t.Fatalf("after placing the caret: handles %v, caret handle %v", ok, f.caretHandle())
+		}
+		from := Point{float32(end.X), float32(end.Y + end.H + 9)}
+		to := Point{from.X + 10, from.Y}
+		tt.FingerDown(from)
+		tt.FingerMove(to)
+		_, _, end, _, ok = f.handles()
+		if !ok {
+			t.Fatal("no caret as its handle drags")
+		}
+		want := Point{float32(end.X), float32(end.Y + end.H/2)}
+		mag, ok := tt.Magnifier()
+		if !ok {
+			t.Fatal("no magnifier as the caret's handle drags")
+		}
+		if abs32(mag.X-want.X) > 0.01 || abs32(mag.Y-want.Y) > 0.01 {
+			t.Errorf("caret handle: magnifier at %v, want its line at %v (finger %v)", mag, want, to)
+		}
+		tt.FingerUp(to)
+		tt.Frame()
+	})
+}
+
+// When the handle being dragged moves out of view (clipped by an ancestor),
+// the magnifier follows the finger rather than freezing.
+func TestTouchTextMagnifierFollowsFingerOutOfView(t *testing.T) {
+	withOverscroll(t, overscrollBounce)
+	v := NewSignal(strings.Repeat("alpha beta gamma\n", 60))
+	tt := NewTester(func() {
+		Column().Style(style.Padding(20), style.Align(style.Start)).Children(func() {
+			ScrollView().Style(style.Width(300), style.Height(100)).Children(func() {
+				TextArea(v).Label("Note").Style(style.Width(300), style.Height(400), style.NoShrink(true))
+			})
+		})
+	}, 400, 500)
+	r := box(t, tt, "Note")
+	at := Point{r.X + 40, r.Y + 30}
+	tt.FingerDown(at)
+	tt.Advance(600 * time.Millisecond)
+	tt.FingerUp(at)
+	tt.Frame()
+	f := tt.e.touch.(*fingers)
+	_, _, end, _, ok := f.handles()
+	if !ok {
+		t.Fatal("no handles after holding a word")
+	}
+	from := Point{float32(end.X), float32(end.Y + end.H)}
+	tt.FingerDown(from)
+	tt.FingerMove(Point{X: from.X, Y: from.Y + 20})
+	if _, s, _, ok := f.inputHandles(); !ok || !s.endShows {
+		t.Fatal("the end handle left the view too soon")
+	}
+	to := Point{X: from.X, Y: from.Y + 150}
+	tt.FingerMove(to)
+	if _, s, _, ok := f.inputHandles(); ok && s.endShows {
+		t.Fatal("the end handle stayed in view as the finger dragged past it")
+	}
+	mag, ok := tt.Magnifier()
+	if !ok {
+		t.Fatal("no magnifier past the input")
+	}
+	if abs32(mag.X-to.X) > 0.01 || abs32(mag.Y-to.Y) > 0.01 {
+		t.Errorf("magnifier at %v, want the finger %v", mag, to)
+	}
+	tt.FingerUp(to)
+	tt.Frame()
+}
+
+// TestTouchTextMagnifierInScrolledAndRTLText: the magnifier shows the line
+// in a scrolled text area and in a right-to-left view as it does elsewhere.
+func TestTouchTextMagnifierInScrolledAndRTLText(t *testing.T) {
+	t.Run("scrolled input", func(t *testing.T) {
+		withOverscroll(t, overscrollBounce)
+		v := NewSignal(strings.Repeat("alpha beta gamma\n", 60))
+		tt := NewTester(func() {
+			Column().Style(style.Padding(20), style.Align(style.Start)).Children(func() {
+				TextArea(v).Label("Note").Style(style.Width(300), style.Height(100))
+			})
+		}, 400, 300)
+		r := box(t, tt, "Note")
+		tt.Scroll(Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, 250)
+		tt.Frame()
+		at := Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+		tt.FingerDown(at)
+		tt.Advance(600 * time.Millisecond)
+		tt.FingerUp(at)
+		tt.Frame()
+		f := tt.e.touch.(*fingers)
+		_, _, end, sel, ok := f.handles()
+		if !ok || sel.Start == sel.End {
+			t.Fatalf("after holding scrolled text: handles %v, selection %v", ok, sel)
+		}
+		from := Point{float32(end.X), float32(end.Y + end.H)}
+		to := Point{X: from.X - 8, Y: from.Y}
+		tt.FingerDown(from)
+		tt.FingerMove(to)
+		_, _, end, _, ok = f.handles()
+		if !ok {
+			t.Fatal("no handle as the scrolled selection drags")
+		}
+		want := Point{float32(end.X), float32(end.Y + end.H/2)}
+		mag, ok := tt.Magnifier()
+		if !ok {
+			t.Fatal("no magnifier in the scrolled text")
+		}
+		if abs32(mag.X-want.X) > 0.01 || abs32(mag.Y-want.Y) > 0.01 {
+			t.Errorf("scrolled: magnifier at %v, want the handle's line at %v", mag, want)
+		}
+		tt.FingerUp(to)
+		tt.Frame()
+	})
+	t.Run("right to left", func(t *testing.T) {
+		withOverscroll(t, overscrollBounce)
+		v := NewSignal("hello world")
+		tt := NewTester(func() {
+			Column().Direction(RightToLeft).Style(style.Padding(20), style.Align(style.Start)).Children(func() {
+				TextInput(v).Label("Note").Style(style.Width(300))
+			})
+		}, 400, 200)
+		r := box(t, tt, "Note")
+		tap := func(p Point) {
+			tt.FingerDown(p)
+			tt.Advance(50 * time.Millisecond)
+			tt.FingerUp(p)
+			tt.Advance(16 * time.Millisecond)
+		}
+		tap(Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+		c := tt.TextInputState().Client
+		if c == nil {
+			t.Fatal("no text client after focusing")
+		}
+		b, _, ok := c.BoundsForRange(platform.TextRange{Start: 6, End: 11})
+		if !ok {
+			t.Fatal("no bounds for world")
+		}
+		at := Point{X: float32(b.X + b.W/2), Y: float32(b.Y + b.H/2)}
+		tt.FingerDown(at)
+		tt.Advance(600 * time.Millisecond)
+		tt.FingerUp(at)
+		tt.Frame()
+		f := tt.e.touch.(*fingers)
+		_, _, end, sel, ok := f.handles()
+		if !ok || sel.Start != 6 || sel.End != 11 {
+			t.Fatalf("right to left, held on world: handles %v, selection %v", ok, sel)
+		}
+		from := Point{float32(end.X), float32(end.Y + end.H)}
+		to := Point{X: from.X - 8, Y: from.Y}
+		tt.FingerDown(from)
+		tt.FingerMove(to)
+		_, _, end, _, ok = f.handles()
+		if !ok {
+			t.Fatal("no handle as the right-to-left selection drags")
+		}
+		want := Point{float32(end.X), float32(end.Y + end.H/2)}
+		mag, ok := tt.Magnifier()
+		if !ok {
+			t.Fatal("no magnifier right to left")
+		}
+		if abs32(mag.X-want.X) > 0.01 || abs32(mag.Y-want.Y) > 0.01 {
+			t.Errorf("right to left: magnifier at %v, want the handle's line at %v", mag, want)
+		}
+		tt.FingerUp(to)
+		tt.Frame()
+	})
+}
+
 // TestTouchTextZoom: zoomed, the system's edit menu and magnifier show
 // where the text is in the window, and the input method's client tells
 // the window's places, as the window's DIPs are the zoom's times the
@@ -248,9 +483,9 @@ func TestTouchTextTapCaret(t *testing.T) {
 func TestTouchTextZoom(t *testing.T) {
 	withOverscroll(t, overscrollBounce)
 	type told struct {
-		menu, magnifier, finger Point
-		bounds                  Rect
-		index                   int
+		menu, magnifier, line, finger Point
+		bounds                        Rect
+		index                         int
 	}
 	at := func(z float32) told {
 		t.Helper()
@@ -283,6 +518,8 @@ func TestTouchTextZoom(t *testing.T) {
 		w.finger = Point{from.X - 10*z, from.Y}
 		tt.FingerMove(Point{from.X - 5*z, from.Y})
 		tt.FingerMove(w.finger)
+		_, _, end, _, _ = f.handles()
+		w.line = win(Point{float32(end.X), float32(end.Y + end.H/2)})
 		w.magnifier, _ = tt.Magnifier()
 		tt.FingerUp(w.finger)
 		return w
@@ -291,8 +528,8 @@ func TestTouchTextZoom(t *testing.T) {
 	if a.menu == (Point{}) || b.menu != (Point{2 * a.menu.X, 2 * a.menu.Y}) {
 		t.Errorf("edit menu at %v zoomed 2 times, %v unzoomed", b.menu, a.menu)
 	}
-	if a.magnifier != a.finger || b.magnifier != b.finger {
-		t.Errorf("magnifier at %v under the finger at %v, %v under %v unzoomed", b.magnifier, b.finger, a.magnifier, a.finger)
+	if a.magnifier != a.line || b.magnifier != b.line || b.magnifier != (Point{2 * a.magnifier.X, 2 * a.magnifier.Y}) {
+		t.Errorf("magnifier at %v on the handle's line at %v, %v on %v zoomed 2 times, want twice %v", b.magnifier, b.line, a.magnifier, a.line, a.magnifier)
 	}
 	if b.bounds != (Rect{2 * a.bounds.X, 2 * a.bounds.Y, 2 * a.bounds.W, 2 * a.bounds.H}) {
 		t.Errorf("the client's bounds %v zoomed 2 times, %v unzoomed", b.bounds, a.bounds)
