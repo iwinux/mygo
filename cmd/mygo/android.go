@@ -375,6 +375,11 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
 	if slices.Contains(perms, "android.permission.MANAGE_EXTERNAL_STORAGE") {
 		security += "\n        android:requestLegacyExternalStorage=\"true\""
 	}
+	// allowBackup alone stops device-to-device transfer only before Android
+	// 12; the extraction rules stop it, and cloud backup, from then on.
+	if c.Android.DisableBackup {
+		security += "\n        android:allowBackup=\"false\"\n        android:dataExtractionRules=\"@xml/" + androidDataExtractionRules + "\""
+	}
 	b.WriteString(`    <application
         android:label="${mygoAppName}"
         android:icon="${mygoIcon}"` + banner + security + `
@@ -684,6 +689,26 @@ func writeAndroidNetworkSecurity(res string, hosts []string) error {
 	return writeResFiles(res, map[string]string{filepath.Join("xml", androidNetworkSecurity+".xml"): b.String()})
 }
 
+// androidDataExtractionRules is the data extraction rules the manifest
+// names when the app disables backup.
+const androidDataExtractionRules = "mygo_data_extraction_rules"
+
+// writeAndroidDataExtractionRules writes rules that exclude every domain of
+// the app's data from cloud backup and from device-to-device transfer.
+func writeAndroidDataExtractionRules(res string) error {
+	var b strings.Builder
+	b.WriteString("<data-extraction-rules>\n")
+	for _, section := range []string{"cloud-backup", "device-transfer"} {
+		fmt.Fprintf(&b, "    <%s>\n", section)
+		for _, d := range []string{"root", "file", "database", "sharedpref", "external", "device_root", "device_file", "device_database", "device_sharedpref"} {
+			fmt.Fprintf(&b, "        <exclude domain=\"%s\" path=\".\" />\n", d)
+		}
+		fmt.Fprintf(&b, "    </%s>\n", section)
+	}
+	b.WriteString("</data-extraction-rules>\n")
+	return writeResFiles(res, map[string]string{filepath.Join("xml", androidDataExtractionRules+".xml"): b.String()})
+}
+
 func writeResFiles(res string, files map[string]string) error {
 	for name, content := range files {
 		path := filepath.Join(res, name)
@@ -745,6 +770,11 @@ func (t *androidToolchain) gradle(ctx context.Context, c, dc *Config, dir, work,
 	}
 	if hosts := dc.Android.cleartextHosts(dc.DevURL); len(hosts) > 0 {
 		if err := writeAndroidNetworkSecurity(res, hosts); err != nil {
+			return err
+		}
+	}
+	if dc.Android.DisableBackup {
+		if err := writeAndroidDataExtractionRules(res); err != nil {
 			return err
 		}
 	}

@@ -493,6 +493,11 @@ export interface AndroidConfig {
   /** Let the app supply the three-button navigation bar background on Android 10 and later (default: `false`). */
   disableNavigationBarContrast?: boolean;
   /**
+   * Keep the app's data on the device: Android's cloud backup and its
+   * device-to-device transfer take none of it (default: `false`).
+   */
+  disableBackup?: boolean;
+  /**
    * The banner of Android TV's launcher, a 320x180dp PNG or vector drawable
    * (`.xml`): with it the app has an entry on a TV's launcher
    * (LEANBACK_LAUNCHER), and needs no touchscreen.
