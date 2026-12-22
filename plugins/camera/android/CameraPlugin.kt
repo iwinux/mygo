@@ -37,6 +37,14 @@ class CameraPlugin : MyGoPlugin {
         var codes: ExecutorService? = null
         // When each code in view was last read: one is told as it comes into view.
         val seen = HashMap<String, Long>()
+
+        /** Tells Go why the preview could not start, with the code and message Go tells apart. */
+        fun fail(code: String, message: String) {
+            error = message
+            if (!disposed) {
+                PluginHost.emit("camera", "error", JSONObject().put("id", id).put("code", code).put("message", message))
+            }
+        }
     }
 
     private val cams = HashMap<Long, Cam>()
@@ -71,7 +79,7 @@ class CameraPlugin : MyGoPlugin {
                 return@requestPermissions
             }
             if (!granted) {
-                c.error = "the app may not use the camera"
+                c.fail("Permission", "the app may not use the camera")
                 return@requestPermissions
             }
             val ctx = PluginHost.context
@@ -82,7 +90,7 @@ class CameraPlugin : MyGoPlugin {
                 }
                 val owner = PluginHost.activity as? LifecycleOwner
                 if (owner == null) {
-                    c.error = "no window to show the camera in"
+                    c.fail("Failed", "no window to show the camera in")
                     return@addListener
                 }
                 val preview = Preview.Builder().build().also { it.surfaceProvider = c.view.surfaceProvider }
@@ -94,7 +102,7 @@ class CameraPlugin : MyGoPlugin {
                     future.get().bindToLifecycle(owner, which, *c.useCases)
                     c.bound = true
                 }.onFailure {
-                    c.error = it.toString()
+                    c.fail("NoCamera", it.toString())
                     android.util.Log.e("mygo", "camera: $it")
                 }
             }, ContextCompat.getMainExecutor(ctx))
