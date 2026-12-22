@@ -149,7 +149,9 @@ func Skipped(name string) bool {
 // SourceHash returns the hash of the sources of a library built in dir
 // (the build's directory), which its arguments and macOS version are part
 // of: the SHA-256 of the paths and contents of its files, but Skipped
-// ones, with line endings as LF, so that checkouts on every platform agree.
+// ones and all of a crate's .cargo directory except its config.toml and
+// config, which cargo reads, with line endings as LF, so that checkouts on
+// every platform agree.
 func SourceHash(dir string, b *Build) (string, error) {
 	h := sha256.New()
 	fmt.Fprintf(h, "%q %q\n", b.Args, b.MacOS)
@@ -157,25 +159,28 @@ func SourceHash(dir string, b *Build) (string, error) {
 		if err != nil {
 			return err
 		}
-		if path != dir && Skipped(d.Name()) {
-			if d.IsDir() {
+		var rel string
+		if path != dir {
+			if rel, err = filepath.Rel(dir, path); err != nil {
+				return err
+			}
+			keep, skipDir := sourceEntry(filepath.ToSlash(rel), d)
+			if skipDir {
 				return filepath.SkipDir
 			}
-			return nil
+			if !keep {
+				return nil
+			}
 		}
 		if !d.Type().IsRegular() {
 			return nil
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
 		data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
-		fmt.Fprintf(h, "%s\n%d\n", filepath.ToSlash(rel), len(data))
+		fmt.Fprintf(h, "%s\n%d\n", rel, len(data))
 		h.Write(data)
 		return nil
 	})
@@ -183,6 +188,35 @@ func SourceHash(dir string, b *Build) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// sourceEntry reports whether a file or directory of a library's sources
+// at rel, relative to its build directory, goes into SourceHash, and
+// whether a directory's contents are left out. The .cargo directory is
+// traversed for cargo's config.toml and config alone: it changes what
+// cargo builds as surely as the crate's sources do.
+func sourceEntry(rel string, d fs.DirEntry) (keep, skipDir bool) {
+	parts := strings.Split(rel, "/")
+	for i, p := range parts {
+		if p != ".cargo" {
+			continue
+		}
+		rest := parts[i+1:]
+		if d.IsDir() {
+			if len(rest) == 0 {
+				return false, false // its config.toml and config are read
+			}
+			return false, true
+		}
+		if len(rest) == 1 && (rest[0] == "config.toml" || rest[0] == "config") {
+			return true, false
+		}
+		return false, false
+	}
+	if d.IsDir() {
+		return false, Skipped(d.Name())
+	}
+	return !Skipped(d.Name()), false
 }
 
 // Tool returns the build's tool, "cargo", "zig" or "swift", and its
