@@ -761,9 +761,16 @@ jobs:
             ~/.gradle/caches/modules-2/metadata-*
           key: gradle-${{ runner.os }}-${{ hashFiles('internal/mobile/android/**/*.gradle.kts', 'internal/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'plugins/*/mygo-plugin.json') }}
           restore-keys: gradle-${{ runner.os }}-
+      # examples/rust-android's module is Rust on Android too: its crate
+      # cross-compiles for the emulator's ABI with the NDK's clang.
+      - name: Install Android's Rust target
+        if: runner.os == 'Linux'
+        run: rustup target add x86_64-linux-android
       - name: Build for Android
         if: runner.os == 'Linux'
-        run: go run ./cmd/mygo build -platform android/amd64 native/internal/roundtrip/app
+        run: |
+          go run ./cmd/mygo build -platform android/amd64 native/internal/roundtrip/app
+          go run ./cmd/mygo build -platform android/amd64 examples/rust-android
       # The action below downloads these once, and a download that breaks off
       # fails the job: it finds them here.
       - name: Download Android's emulator
@@ -789,3 +796,8 @@ jobs:
             adb shell monkey -p dev.mygo.roundtrip -c android.intent.category.LAUNCHER 1
             for i in $(seq 120); do adb logcat -d -s mygo:* > log.txt; if grep -qE 'roundtrip: (PASS|FAIL)' log.txt; then break; fi; sleep 2; done; grep 'roundtrip:' log.txt || true
             grep -q 'roundtrip: PASS' log.txt || { echo "process: $(adb shell pidof dev.mygo.roundtrip)"; adb logcat -d -b all | grep -E 'mygo| F | E AndroidRuntime| E Go '; exit 1; }
+            adb install -r examples/rust-android/dist/android/rust-android-0.1.0.apk
+            adb logcat -c
+            adb shell monkey -p dev.mygo.examples.rustandroid -c android.intent.category.LAUNCHER 1
+            for i in $(seq 120); do adb logcat -d -s mygo:* > rust.txt; if grep -qE 'rust-android: (PASS|FAIL)' rust.txt; then break; fi; sleep 2; done; grep 'rust-android:' rust.txt || true
+            grep -q 'rust-android: PASS' rust.txt || { echo "process: $(adb shell pidof dev.mygo.examples.rustandroid)"; adb logcat -d -b all | grep -E 'mygo| F | E AndroidRuntime| E Go '; exit 1; }
