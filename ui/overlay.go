@@ -375,7 +375,7 @@ func AlertDialog[T, M StringValue](open *Signal[bool], title T, message M, butto
 				} else {
 					el = Button(b.Label)
 				}
-				el.Style(style.MaxWidth(style.Fill))
+				el.Style(style.MaxWidth(style.Fill), touchTarget(c, 48, 48))
 				if b.Destructive {
 					el.Style(style.TextColor(style.Palette.Danger))
 				}

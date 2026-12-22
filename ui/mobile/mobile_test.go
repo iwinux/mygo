@@ -1432,6 +1432,74 @@ func TestSwitchRightToLeft(t *testing.T) {
 	}
 }
 
+// A mobile Switch takes a finger on a phone over at least 48 DIPs high,
+// keeping the system's visual size; on a desktop its hit area is its own.
+func TestSwitchTouchTarget(t *testing.T) {
+	prev := Current()
+	t.Cleanup(func() { SetLook(prev) })
+	touch := ui.TesterOptions{Preferences: ui.Preferences{
+		Pointer: ui.PointerCoarse, AnyPointer: ui.PointerCoarse, NoHover: true, NoAnyHover: true,
+	}}
+	for _, look := range []Look{Material, Cupertino} {
+		SetLook(look)
+		want := ui.Rect{W: 52, H: 32}
+		if look == Cupertino {
+			want = ui.Rect{W: 51, H: 31}
+		}
+		var desktop ui.Rect
+		for _, phone := range []bool{false, true} {
+			on := ui.NewSignal(false)
+			var opts ui.TesterOptions
+			if phone {
+				opts = touch
+			}
+			tt := ui.NewTesterWith(func() {
+				ui.Column().Style(style.Padding(40)).Children(func() { Switch(on, "Wi-Fi") })
+			}, 300, 200, opts)
+			advance(tt, time.Second)
+			r, ok := tt.Find("Wi-Fi")
+			if !ok {
+				t.Fatal("no switch")
+			}
+			if r.W != want.W || r.H != want.H {
+				t.Errorf("%v: the switch's box is %vx%v, want %vx%v", look, r.W, r.H, want.W, want.H)
+			}
+			if !phone {
+				desktop = r
+			} else if r != desktop {
+				t.Errorf("%v: on a phone the switch is at %v, on a desktop %v", look, r, desktop)
+			}
+			if r.H >= 48 {
+				t.Fatalf("%v: the switch is already %v high", look, r.H)
+			}
+			c := r.Center()
+			for _, p := range []ui.Point{
+				{X: c.X - 23.5, Y: c.Y - 23.5}, {X: c.X + 23.5, Y: c.Y - 23.5},
+				{X: c.X - 23.5, Y: c.Y}, {X: c.X + 23.5, Y: c.Y},
+				{X: c.X - 23.5, Y: c.Y + 23.5}, {X: c.X + 23.5, Y: c.Y + 23.5},
+				{X: c.X, Y: c.Y - 23.5}, {X: c.X, Y: c.Y + 23.5},
+			} {
+				on := ui.NewSignal(false)
+				tt := ui.NewTesterWith(func() {
+					ui.Column().Style(style.Padding(40)).Children(func() { Switch(on, "Wi-Fi") })
+				}, 300, 200, opts)
+				advance(tt, time.Second)
+				at := p
+				tt.ClickAt(at)
+				if phone || desktop.Contains(at) {
+					if !on.Peek() {
+						t.Errorf("phone %v: %v: a tap on the switch at %v did not turn it on", phone, look, at)
+					}
+				} else if on.Peek() {
+					t.Errorf("%v: on a desktop %v turned the switch on", look, at)
+				}
+				tt.Close()
+			}
+			tt.Close()
+		}
+	}
+}
+
 // Material rows add an Ink OnPointer listener for press ripples without
 // claiming drags: swiping a SwipeRow or dismissing a Sheet starting on one
 // still drags the container, while a Slider inside a SwipeRow keeps its

@@ -158,6 +158,18 @@ func startBackendApp(t *testing.T) (*Backend, *fakeHost, *app) {
 	return b, h, a
 }
 
+// A phone's pointer is a finger on a touch screen: coarse, and it cannot
+// hover, so controls give it targets of 48 DIPs.
+func TestThemeReportsTouchPointer(t *testing.T) {
+	b, _ := startBackend(t)
+	var pr platform.Preferences
+	onMain(b, func() { pr = b.Theme().Preferences() })
+	if pr.Pointer != platform.PointerCoarse || pr.AnyPointer != platform.PointerCoarse || !pr.NoHover || !pr.NoAnyHover {
+		t.Errorf("preferences: pointer %v, any %v, no hover %v, no any hover %v; want coarse and no hover",
+			pr.Pointer, pr.AnyPointer, pr.NoHover, pr.NoAnyHover)
+	}
+}
+
 // Phones can share a file but cannot select it in a file manager.
 func TestRevealItemUnsupported(t *testing.T) {
 	b, h := startBackend(t)
