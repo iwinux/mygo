@@ -19,14 +19,16 @@ import (
 // with no build, since its languages are how it builds. Phones build
 // their modules with the app, from their sources: iOS's Swift into
 // frameworks of the app (iosModules), Android's Kotlin into its Gradle
-// build (androidModules).
+// build (androidModules) and its Rust into the APK's jniLibs
+// (androidRustModules).
 
 // moduleLang returns the language that implements the module in dir on
 // goos, or "" when none does: on iOS Swift, when its Package.swift names
-// iOS; on Android Kotlin; on macOS Swift first, when its Package.swift
-// names macOS or no platform, which reaches Apple's frameworks, then Rust
-// and Zig; elsewhere Rust, then Zig. Swift serves Linux under go test and
-// go run only (prepareNative). lang, when not "", picks the module's
+// iOS; on Android Kotlin, then Rust (Zig does not build for Android);
+// on macOS Swift first, when its Package.swift names macOS or no
+// platform, which reaches Apple's frameworks, then Rust and Zig;
+// elsewhere Rust, then Zig. Swift serves Linux under go test and go run
+// only (prepareNative). lang, when not "", picks the module's
 // implementation in it instead, where it has one.
 func moduleLang(dir, goos, lang string) string {
 	var langs []string
@@ -34,7 +36,7 @@ func moduleLang(dir, goos, lang string) string {
 	case "ios":
 		langs = []string{"swift"}
 	case "android":
-		langs = []string{"kotlin"}
+		langs = []string{"kotlin", "rust"}
 	case "darwin":
 		langs = []string{"swift", "rust", "zig"}
 	default:
@@ -45,7 +47,7 @@ func moduleLang(dir, goos, lang string) string {
 		switch {
 		case lang == "swift" && goos != "darwin" && goos != "linux" && goos != "ios",
 			lang == "kotlin" && goos != "android",
-			lang != "kotlin" && goos == "android",
+			lang != "kotlin" && lang != "rust" && goos == "android",
 			lang != "swift" && goos == "ios":
 			langs = nil
 		}

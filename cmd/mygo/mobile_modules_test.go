@@ -32,8 +32,8 @@ func TestAndroidModulesFromModuleCache(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Chmod(filepath.Join(cached, "kotlin"), 0o755) })
 
-	core := &phoneModule{m: &nativegen.Module{Dir: cached, Package: "sqlite_core"}}
-	app := &phoneModule{m: &nativegen.Module{Dir: local, Package: "app"}, local: true, deps: []*phoneModule{core}}
+	core := &phoneModule{m: &nativegen.Module{Dir: cached, Package: "sqlite_core"}, lang: "kotlin"}
+	app := &phoneModule{m: &nativegen.Module{Dir: local, Package: "app"}, lang: "kotlin", local: true, deps: []*phoneModule{core}}
 	got, err := androidModules([]*phoneModule{core, app}, project)
 	if err != nil {
 		t.Fatal(err)

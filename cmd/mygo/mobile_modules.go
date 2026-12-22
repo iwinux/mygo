@@ -18,28 +18,30 @@ import (
 
 // Phones build an app's native modules with it, from their sources: on
 // iOS their Swift, with xcodebuild, into frameworks of the app; on Android
-// their Kotlin, a Gradle library each, into the app's Gradle build. Phones
-// take no libraries built elsewhere, as desktops do: iOS signs what it
-// runs with the app, and Android's libraries are the app's own build.
+// their Kotlin, a Gradle library each, into the app's Gradle build, and
+// their Rust, a crate each, into jniLibs (android_rust.go). Phones take no
+// libraries built elsewhere, as desktops do: iOS signs what it runs with
+// the app, and Android's libraries are the app's own build.
 
 // phoneModule is a native module that an app for a phone builds with it.
 type phoneModule struct {
 	m     *nativegen.Module
-	local bool // outside the module cache: its directory may be written
+	lang  string // the language that implements it on this phone platform
+	local bool   // outside the module cache: its directory may be written
 	// deps are the modules it uses, which build before it.
 	deps []*phoneModule
 }
 
 // phoneModules returns the native modules of the app for goos (ios,
-// android) implemented in its language there, those a module uses before
-// it. It regenerates their generated files for a debug build, and checks
-// them for a release.
+// android) implemented in a language there, each with the language that
+// implements it on goos, those a module uses before it. On Android that is
+// Kotlin or Rust, per module (moduleLang). It regenerates their generated
+// files for a debug build, and checks them for a release.
 func (c *Config) phoneModules(goos string, debug bool) ([]*phoneModule, error) {
 	dirs, err := appNativeModules(c, goos, "arm64")
 	if err != nil {
 		return nil, err
 	}
-	lang := map[string]string{"ios": "swift", "android": "kotlin"}[goos]
 	var list []*phoneModule
 	byDir := map[string]*phoneModule{}
 	var add func(m *nativegen.Module) (*phoneModule, error)
@@ -58,11 +60,13 @@ func (c *Config) phoneModules(goos string, debug bool) ([]*phoneModule, error) {
 				p.deps = append(p.deps, d)
 			}
 		}
-		if moduleLang(m.Dir, goos, "") != lang {
+		lang := moduleLang(m.Dir, goos, "")
+		if lang == "" {
 			// Unsupported here: package native says so as it loads.
 			byDir[m.Dir] = nil
 			return nil, nil
 		}
+		p.lang = lang
 		list = append(list, p)
 		return p, nil
 	}
@@ -212,6 +216,9 @@ func androidModules(mods []*phoneModule, dir string) (string, error) {
 	used := map[string]bool{}
 	var entries []string
 	for _, p := range mods {
+		if p.lang != "kotlin" {
+			continue
+		}
 		name := "native-" + strings.ReplaceAll(p.m.Package, "_", "-")
 		for i := 2; used[name]; i++ {
 			name = fmt.Sprintf("native-%s-%d", strings.ReplaceAll(p.m.Package, "_", "-"), i)
@@ -220,6 +227,9 @@ func androidModules(mods []*phoneModule, dir string) (string, error) {
 		names[p] = name
 		var deps []string
 		for _, d := range p.deps {
+			if d.lang != "kotlin" {
+				continue
+			}
 			deps = append(deps, names[d])
 		}
 		src := filepath.Join(p.m.Dir, "kotlin")
@@ -240,12 +250,12 @@ func androidModules(mods []*phoneModule, dir string) (string, error) {
 	return strings.Join(entries, ","), nil
 }
 
-// hashModules hashes the Kotlin of the modules, which is in the APK, not
-// in what only Go changes.
+// hashModules hashes the implementations of the modules, which are in the
+// APK, not in what only Go changes.
 func hashModules(h io.Writer, mods []*phoneModule) error {
 	for _, p := range mods {
-		fmt.Fprintf(h, "%s\x00", p.m.Dir)
-		if err := hashIfExists(h, filepath.Join(p.m.Dir, "kotlin")); err != nil {
+		fmt.Fprintf(h, "%s\x00%s\x00", p.m.Dir, p.lang)
+		if err := hashIfExists(h, filepath.Join(p.m.Dir, p.lang)); err != nil {
 			return err
 		}
 	}
