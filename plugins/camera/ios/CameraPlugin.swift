@@ -15,16 +15,35 @@ private final class PreviewView: UIView, AVCapturePhotoCaptureDelegate, AVCaptur
     // seen is when each code in view was last read: one is told as it comes into view.
     var seen: [String: CFTimeInterval] = [:]
 
+    /// Tells Go why the preview could not start, with the code and message Go tells apart.
+    private func fail(_ code: String, _ message: String) {
+        PluginHost.emit("camera", "error", ["id": id, "code": code, "message": message])
+    }
+
     func start(front: Bool, codes: Bool) {
         (layer as! AVCaptureVideoPreviewLayer).session = session
         (layer as! AVCaptureVideoPreviewLayer).videoGravity = .resizeAspectFill
         AVCaptureDevice.requestAccess(for: .video) { granted in
-            guard granted else { return }
+            guard granted else {
+                self.fail("Permission", "the app may not use the camera")
+                return
+            }
             let position: AVCaptureDevice.Position = front ? .front : .back
-            guard let d = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position),
-                  let input = try? AVCaptureDeviceInput(device: d) else { return }
+            guard let d = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position) else {
+                self.fail("NoCamera", "the device has no camera")
+                return
+            }
+            guard let input = try? AVCaptureDeviceInput(device: d) else {
+                self.fail("NoCamera", "the camera cannot be opened")
+                return
+            }
             self.session.beginConfiguration()
-            if self.session.canAddInput(input) { self.session.addInput(input) }
+            guard self.session.canAddInput(input) else {
+                self.session.commitConfiguration()
+                self.fail("NoCamera", "the camera could not be added to the capture session")
+                return
+            }
+            self.session.addInput(input)
             if self.session.canAddOutput(self.output) { self.session.addOutput(self.output) }
             if codes {
                 let m = AVCaptureMetadataOutput()
