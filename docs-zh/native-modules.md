@@ -16,10 +16,10 @@
 |---|---|---|
 | `swift/` | Swift，作为 Swift 包 | macOS 和 iOS，以其 `Package.swift` 列出的为准（以及在 `go test` 下的 Linux，仅用 Foundation） |
 | `kotlin/` | Kotlin，作为 Gradle 的 Android 库 | Android |
-| `rust/` | Rust，作为 crate | macOS、Linux、Windows |
+| `rust/` | Rust，作为 crate | macOS、Linux、Windows、Android（模块没有 `kotlin/` 时） |
 | `zig/` | Zig，作为包 | macOS、Linux、Windows |
 
-模块可以有多种实现：每个平台选一种——iOS 上用 Swift，Android 上用 Kotlin，macOS 上有 Swift 实现就用 Swift，否则用 Rust，再否则用 Zig。因此一个模块可以在 Mac 和 iPhone 上使用 Apple 的框架，在 Android 手机上使用 Android 的框架，在其他地方使用 Rust crate，而对外仍是同一个 Go 接口（见[手机](#手机)）。Go 侧说明模块做什么，每个目录说明怎么做。在模块没有实现的平台上，其构造函数返回 `errors.ErrUnsupported`，这样应用在所有平台都能编译，并自行决定没有它时该怎么办。
+模块可以有多种实现：每个平台选一种——iOS 上用 Swift，Android 上有 Kotlin 实现就用 Kotlin，否则用 Rust，macOS 上有 Swift 实现就用 Swift，否则用 Rust，再否则用 Zig。因此一个模块可以在 Mac 和 iPhone 上使用 Apple 的框架，在 Android 手机上使用 Android 的框架，在其他地方使用 Rust crate，而对外仍是同一个 Go 接口（见[手机](#手机)）。Go 侧说明模块做什么，每个目录说明怎么做。在模块没有实现的平台上，其构造函数返回 `errors.ErrUnsupported`，这样应用在所有平台都能编译，并自行决定没有它时该怎么办。
 
 Go 侧：
 
@@ -269,7 +269,7 @@ Go 用 `errors.Is(err, language.ErrUndetermined)` 比较它们。Swift 抛出的
 
 ## Rust 和 Zig
 
-同一个模块也可以用 Rust 实现，并在所有平台上运行：`rust/` 是一个 crate，其 `lib.rs` 声明生成的 `mod mygo;` 并实现它的 trait，并在 `Cargo.toml` 中使用一个来自 crates.io 的 crate：
+同一个模块也可以用 Rust 实现，并在所有平台（包括 Android；模块同时有 `kotlin/` 时在 Android 上仍用 Kotlin）上运行：`rust/` 是一个 crate，其 `lib.rs` 声明生成的 `mod mygo;` 并实现它的 trait，并在 `Cargo.toml` 中使用一个来自 crates.io 的 crate：
 
 ```rust
 mod mygo;
@@ -385,7 +385,7 @@ const Words = struct {
 
 ## 手机
 
-iPhone 和 Android 手机随应用一起从源码构建模块：`-platform ios` 的 `mygo dev` 和 `mygo build` 用 `xcodebuild` 把模块的 Swift 构建为应用中的一个 framework，`-platform android` 则把模块的 Kotlin 加入应用的 Gradle 构建，每个模块一个库。手机从不使用已发布的构建：iOS 运行的代码随应用签名，Android 应用的库也是它自己构建的。模块没有对应目录时，在手机上就没有实现，其构造函数返回 `errors.ErrUnsupported`，和在其他缺少实现的平台上一样。
+iPhone 和 Android 手机随应用一起从源码构建模块：`-platform ios` 的 `mygo dev` 和 `mygo build` 用 `xcodebuild` 把模块的 Swift 构建为应用中的一个 framework，`-platform android` 则把模块的 Kotlin 加入应用的 Gradle 构建，每个模块一个库，并用 cargo 和 NDK 的 clang 把模块的 Rust 交叉编译到 APK 的 `lib/<abi>/lib<Module>.so`。同时有 `kotlin/` 和 `rust/` 的模块在 Android 上用 Kotlin；`zig/` 不为 Android 构建。手机从不使用已发布的构建：iOS 运行的代码随应用签名，Android 应用的库也是它自己构建的。模块没有对应目录时，在手机上就没有实现，其构造函数返回 `errors.ErrUnsupported`，和在其他缺少实现的平台上一样。
 
 ### iOS 上的 Swift
 
@@ -454,6 +454,10 @@ private class ICUAnalyzer : Analyzer {
 除了纹理、返回 `*native.Buffer` 和其他模块的接口，Swift 能实现的 Kotlin 都能实现，`mygo native add kotlin` 会指出不能实现的部分。
 
 **Android 上的 C。** Kotlin 模块可以带上 C 或 C++，由它的 `build.gradle.kts` 用 CMake（`externalNativeBuild`）构建；应用的构建会给它 NDK 和 Go 所构建的 ABI，Kotlin 用 `System.loadLibrary` 加载它。它必须按 16 KB 页链接（Android 15 及以后的设备可能是 16 KB 页）：应用的构建会请 NDK 的 CMake 这样做（`ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES`），NDK r27 及以后会照做；对更早的 NDK，模块的 `CMakeLists.txt` 要加上 `target_link_options(<库> PRIVATE "-Wl,-z,max-page-size=16384")`。SQLite 插件的模块 `plugins/sqlite/internal/sqlitecore` 就是这样：它的 Kotlin 调用 SQLite 的 amalgamation，由 CMake 下载并用 SHA-256 固定版本；它的 Swift 则以二进制 framework 链接同一个 SQLite。
+
+### Android 上的 Rust
+
+只有 `rust/` 而没有 `kotlin/` 的模块也能在 Android 上运行 Rust crate，和桌面上一样，但只支持 **64 位 ABI**（`arm64-v8a` 和 `x86_64`），与 `ffi` 相同：安装 NDK 并让 cargo 具备相应的 target（`rustup target add aarch64-linux-android x86_64-linux-android`）后，`mygo build -platform android` 和 `mygo dev -platform android` 会为应用 `android.abis` 中的每个 64 位 ABI（默认还包括 32 位的 `arm`）用 NDK 的 clang 作为链接器交叉编译该 crate，并把 `lib<Module>.so` 放进 APK 对应 ABI 的 `jniLibs`。带 Rust 模块的构建如果包含 `armeabi-v7a` 会被拒绝：请从 `android.abis` 中去掉 `arm`（如 `["arm64-v8a", "x86_64"]`），或用 Kotlin 实现该模块；在 32 位 Android ABI 上，只有 Rust 实现的模块和没有实现的模块一样不受支持。发布构建使用 cargo 的 release profile，并用 NDK 的 `llvm-strip --strip-unneeded` 去掉符号；调试构建保留符号。构建结果和桌面一样会被缓存。模块的依赖先构建并加载；Rust 中另一个模块的结构体和枚举会生成到依赖方的 `mygo.rs` 中，因此它的库不链接对方的库。安装后的库从 APK 的 `lib/<abi>` 加载（安装器提取时则在应用的 native 库目录，Kotlin 宿主把两者路径都交给 Go），模块通过和桌面相同的 purego 路径回调 Go：`rust/` 中的线程用法与桌面相同，`//mygo:mainthread` 方法会转到 Android 的 UI 线程。Kotlin 模块的 JNI 路径可以在同一个应用里并存。
 
 ## 对象
 
@@ -811,7 +815,7 @@ let package = Package(
 
 ## 构建、运行和测试
 
-构建模块需要其语言的工具：`swift/` 需要 Xcode 或其 Command Line Tools，以及 Swift 6（iOS 需要 Xcode，一次构建 Mac 的两种架构也需要，`mygo native build` 和 `mygo build -platform darwin/universal` 就是这样构建的）；`kotlin/` 需要 Android 应用本来就需要的 Android SDK 和 Gradle 所用的 JDK（[手机和平板](mobile/README.md#你需要什么)），带 C 的模块还需要 SDK Manager 中的 CMake；`rust/` 需要 cargo（[rustup](https://rustup.rs)）；`zig/` 需要 [Zig](https://ziglang.org) 0.16。`mygo doctor` 会告诉你装了哪些。
+构建模块需要其语言的工具：`swift/` 需要 Xcode 或其 Command Line Tools，以及 Swift 6（iOS 需要 Xcode，一次构建 Mac 的两种架构也需要，`mygo native build` 和 `mygo build -platform darwin/universal` 就是这样构建的）；`kotlin/` 需要 Android 应用本来就需要的 Android SDK 和 Gradle 所用的 JDK（[手机和平板](mobile/README.md#你需要什么)），带 C 的模块还需要 SDK Manager 中的 CMake；`rust/` 需要 cargo（[rustup](https://rustup.rs)），在 Android 上还需要 NDK 以及对应 ABI 的 Rust target；`zig/` 需要 [Zig](https://ziglang.org) 0.16。`mygo doctor` 会告诉你装了哪些。
 
 接口变化后，`mygo dev` 会重新生成模块；实现文件变化后，会重新构建当前机器的实现并重启应用，窗口会在原位置重新打开。`mygo build` 则以发布模式为目标平台构建每个模块：Swift 生成兼容 arm64 和 x86_64 的通用二进制，连同依赖框架一起签名，再进行应用的签名和公证（[分发](distribution.md)）；Rust 和 Zig 生成各架构的库，放入应用资源。cargo 和 Zig 的构建文件位于 Go 模块的 `.mygo/native`，而不是原生模块目录；应将 `.mygo/` 加入 `.gitignore`，`mygo init` 创建的项目已这样配置。
 
@@ -860,7 +864,7 @@ mygo native build -upload [module dir]
 
 - **Swift** 在 Mac 上构建。
 - **Zig** 交叉编译到每个平台，包括 macOS。
-- **Rust** 需要每个 target（`rustup target add aarch64-unknown-linux-gnu`……）以及对应的链接器：安装 [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) 后，CLI 用 Zig 链接 Linux 和 Windows 库。macOS 库需要 Apple 的 SDK：在 Mac 上构建它们。
+- **Rust** 需要每个 target（`rustup target add aarch64-unknown-linux-gnu`……，以及 Android 的 64 位 ABI `aarch64-linux-android`、`x86_64-linux-android`）以及对应的链接器：安装 [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) 后，CLI 用 Zig 链接 Linux 和 Windows 库。macOS 库需要 Apple 的 SDK：在 Mac 上构建它们。
 
 ```sh
 mygo native build -target darwin-arm64,darwin-amd64 -upload ./modules/language   # on a Mac
@@ -913,7 +917,7 @@ mygo.Bind(&Text{a}) // a service whose methods call a
 
 ## 工作原理
 
-生成的 Go 代码通过 `ffi` 查找、加载实现所在的库，并用 purego 调用，不使用 cgo，与 MyGo 调用系统 API 的方式相同。每个方法都有一个 C 入口点，Swift 用 `@_cdecl` 导出，Rust 用 `#[no_mangle] extern "C"`，Zig 用 `export`（在 Android 上则是生成的 Kotlin 的 `invoke`，由宿主的 JNI 调用）；所有模块共享一个 Go 回调，传递异步结果、流中的值、回调调用，以及对 Go 实现接口的调用。三种语言使用相同的调用接口，Go 无需区分实现语言。加载库时，Go 将所用 C 运行时的 `malloc` 和 `free` 传给库，双方用同一组函数分配和释放跨边界传递的数据。
+生成的 Go 代码通过 `ffi` 查找、加载实现所在的库，并用 purego 调用，不使用 cgo，与 MyGo 调用系统 API 的方式相同。每个方法都有一个 C 入口点，Swift 用 `@_cdecl` 导出，Rust 用 `#[no_mangle] extern "C"`，Zig 用 `export`（在 Android 上，Kotlin 实现由生成的 Kotlin 的 `invoke` 经宿主 JNI 调用，而 Rust 实现使用和桌面相同的 C 入口，从应用的 native 库目录加载）；所有模块共享一个 Go 回调，传递异步结果、流中的值、回调调用，以及对 Go 实现接口的调用。三种语言使用相同的调用接口，Go 无需区分实现语言。加载库时，Go 将所用 C 运行时的 `malloc` 和 `free` 传给库，双方用同一组函数分配和释放跨边界传递的数据。
 
 值以二进制编码跨越边界，双方的生成代码按声明的顺序写入和读取，不使用反射，也没有字段名：整数为 8 字节，浮点为 float64，字符串和 `[]byte` 为长度后跟字节，切片和 map 为长度后跟元素，指针为一个标志后跟值，结构体为其字段，枚举为其值，时间为 Unix 秒和纳秒。结果直接从实现返回它们的那块内存中就地读取。只使用数字和 bool、且不返回错误的方法连这一步都省了：Go 直接把它们作为寄存器参数调用对应的 C 函数。缓冲区是双方映射的内存，纹理是与 GPU 共享的 `IOSurface`。没有任何原生模块的应用不会链接这其中的任何东西。
 
@@ -1044,7 +1048,7 @@ func Greeting(name string) string {
 }
 ```
 
-库只加载一次并保持加载。`ffi` 在 macOS、Linux 和 Windows 的 amd64 与 arm64 上工作；在其他地方，例如浏览器中，`Load` 返回一个包装 `errors.ErrUnsupported` 的错误。
+库只加载一次并保持加载。`ffi` 在 macOS、Linux、Windows 和 Android 的 amd64 与 arm64 上工作；在其他地方，例如浏览器中，`Load` 返回一个包装 `errors.ErrUnsupported` 的错误。
 
 ### 库的查找位置
 
@@ -1052,12 +1056,13 @@ func Greeting(name string) string {
 
 1. `$MYGO_NATIVE_<NAME>` 指定的文件（`MYGO_NATIVE_ADDER`）；
 2. 应用资源（或 `Frameworks`）中的那个，也就是 `mygo dev` 和 `mygo build` 放置它的位置，在 macOS 上会与应用一起签名；
-3. 可执行文件旁边的那个；
+3. 在 Android 上，应用 native 库目录（`$MYGO_NATIVE_DIR`）中的那个；没有提取时则是 APK（`$MYGO_APK`）里的 `lib/<abi>/lib<name>.so`；
+4. 可执行文件旁边的那个；
 
 并且，对于不是打包应用的程序：
 
-4. CLI 构建的那个，位于工作目录所在模块的 `.mygo/native/<goos>-<goarch>`；
-5. 已发布的那个，下载一次到用户的缓存中，并根据其 SHA-256 校验。
+5. CLI 构建的那个，位于工作目录所在模块的 `.mygo/native/<goos>-<goarch>`；
+6. 已发布的那个，下载一次到用户的缓存中，并根据其 SHA-256 校验。
 
 打包应用从不下载库：`mygo build` 的生产构建不包含下载器，也就不包含 HTTP。
 

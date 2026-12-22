@@ -23,7 +23,8 @@ mygo native add rust [dir]              # implement an existing module in anothe
 
 Pick Swift for what macOS and iOS offer only in Swift (their frameworks
 and views), Kotlin for Android's, and Rust or Zig for a crate or a C
-library on every desktop, Rust alone for Android too. A module may have
+library on every desktop, Rust alone for Android too (64-bit ABIs: arm64
+and x86_64; leave `arm` out of `android.abis` for a Rust module). A module may have
 several: iOS uses Swift when `Package.swift` names `.iOS`, Android Kotlin
 when it has `kotlin/`, else Rust, macOS Swift when it names `.macOS` (or
 no platform), other platforms Rust, then Zig (not Android). Phones build
