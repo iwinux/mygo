@@ -1,0 +1,7 @@
+{
+  "name": "Rust Android",
+  "identifier": "dev.mygo.examples.rustandroid",
+  "android": {
+    "abis": ["arm64-v8a", "x86_64"]
+  }
+}

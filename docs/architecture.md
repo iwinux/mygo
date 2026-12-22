@@ -317,15 +317,17 @@ of the package's embedded `mygo-plugin.json` (`$MYGO_NATIVE_<NAME>`, the
 app's resources, the executable's directory and, outside packaged apps,
 the CLI's builds in `.mygo/native/<goos>-<goarch>` of the working
 directory's module, then the published file in the user's cache,
-downloaded when missing), loads it once (`dlopen` with `RTLD_LOCAL`,
+downloaded when missing; on Android the app's native library directory,
+or else the library stored in the APK, which `android_dlopen_ext` maps
+from its offset there, `ffi/android.go`), loads it once (`dlopen` with `RTLD_LOCAL`,
 `LoadLibrary` on Windows), and `Bind` sets a struct's function fields with
 `purego.RegisterFunc`, by tag or by the field's name in snake case, turning
 purego's panics on unsupported signatures into errors. `Bind` and
 `BindFunc` bind a pointer once, under the library's mutex, and remember
 the result in a `sync.Map`, so that functions can call `Bind` before each
 use from any goroutine without locking. The terminal and SQLite plugins
-find their libraries through it. Elsewhere than macOS, Linux and Windows
-on amd64 and arm64 it reports `errors.ErrUnsupported`. Apps that do not
+find their libraries through it. Elsewhere than macOS, Linux, Windows and
+Android on amd64 and arm64 it reports `errors.ErrUnsupported`. Apps that do not
 import it link none of it, and production builds (`mygo_nodownload`, set
 by `mygo build` with `mygo_noinspector`) leave out its downloader and
 `net/http` with it, about 1.9 MB, as packaged apps never download.
@@ -6074,8 +6076,9 @@ them, from a new session when it goes back.
 A native module ([the guide](native-modules.md)) is a Go package whose
 interfaces Swift, Kotlin, Rust or Zig implement, each in a directory named
 after the language (`swift/`, `kotlin/`, `rust/`, `zig/`), all behind one
-ABI: C functions, and on Android the same calls through JNI. Three parts
-make it work, and phones a fourth:
+ABI: C functions, and on Android Kotlin's same calls through JNI (Rust
+there uses the C functions through purego too). Three parts make it work,
+and phones a fourth:
 
 - **`internal/nativegen`** reads the package with `go/ast` alone (no type
   checking, so it is fast and needs no dependency built): the interfaces
@@ -6126,7 +6129,10 @@ make it work, and phones a fourth:
   generated file finds in builds without `-trimpath`, go test and go run,
   checked against the sources' times of the module's languages
   (`lib_ffi.go`); on Linux and Windows the same, Rust and Zig everywhere
-  and Swift on Linux for go test only (`Module.supported`). `mygo_<m>_init`
+  (Rust on Android too, from the app's native library directory
+  `MYGO_NATIVE_DIR` when extracted, else the APK `MYGO_APK`),
+  and Swift on Linux for go test only
+  (`Module.supported`). `mygo_<m>_init`
   takes, beside the callback, the C runtime's `malloc` and `free` (libc's,
   ucrtbase's on Windows), with which every implementation allocates the
   blocks it gives Go and frees Go's, whatever its own allocator.
@@ -6174,10 +6180,13 @@ make it work, and phones a fourth:
   `Entitlements.plist` (`mergePlist`) under the app's own keys, which
   settle the modules' conflicts. A module's language for a platform is
   `moduleLang` (`native_module.go`): Swift on macOS when it has `swift/`,
-  else Rust, then Zig; Rust and Zig modules are libraries like those
-  packages name, as resources (`nativesOf`, `Config.nativePackages` adding
-  each module's library to its package's manifest, with no `build`, as
-  `nativePackage.library` gives the language's per platform). `mygo dev`
+  else Rust, then Zig; on Android Kotlin when it has `kotlin/`, else Rust
+  on 64-bit ABIs only (Zig does not build for Android, and a 32-bit
+  `armeabi-v7a` build of a Rust-only module is refused). Rust and Zig modules are libraries
+  like those packages name, as resources (`nativesOf`,
+  `Config.nativePackages` adding each module's library to its package's
+  manifest, with no `build`, as `nativePackage.library` gives the
+  language's per platform). `mygo dev`
   watches each language's directory and the plists, but not the
   generated files. `mygo native call` writes a small typed program
   into the module's directory that decodes the arguments into the
@@ -6247,7 +6256,8 @@ make it work, and phones a fourth:
   sources with the app, never from published builds: `phoneModules`
   regenerates (debug) or checks (release) the modules of the app whose
   language there is Swift on iOS, when `Package.swift` names iOS
-  (`SwiftPlatformsOf`), or Kotlin on Android, those a module uses first.
+  (`SwiftPlatformsOf`), or on Android Kotlin if it has `kotlin/`, else
+  Rust (`moduleLang`), those a module uses first.
   iOS builds each Swift package with `xcodebuild -scheme <Module>` for the
   device or the simulator, the products of the modules it uses on its
   search paths, into `<Module>.framework` in the bundle's `Frameworks`,
@@ -6257,8 +6267,16 @@ make it work, and phones a fourth:
   Android adds each `kotlin/` as the Gradle library `:native-<package>`
   (`androidModules`, the property `mygoNativeModules`, which the host's
   `settings.gradle.kts` includes and its root `build.gradle.kts`
-  configures with the host's SDK levels, NDK, ABIs and `:mygo`). There
-  `native` calls `lib_android.go`'s backend instead of purego:
+  configures with the host's SDK levels, NDK, ABIs and `:mygo`), and
+  builds each `rust/` crate for each of the app's ABIs with cargo and the
+  NDK's clang as linker (`android_rust.go`, `buildRustModules`), release
+  with cargo's release profile and the NDK's `llvm-strip --strip-unneeded`,
+  into `jniLibs/<abi>/lib<Name>.so`, cached as desktops' libraries are.
+  The APK keeps both in its `lib/<abi>`, which the Kotlin host names as
+  `MYGO_APK` (and its extracted directory as `MYGO_NATIVE_DIR`) before Go
+  starts. Rust libraries are loaded from the APK with `android_dlopen_ext`
+  when it is not extracted (`ffi/android.go`). There Kotlin
+  modules' calls go through `lib_android.go`'s JNI backend:
   `internal/nativehost` carries the calls to `internal/mobile`, whose JNI
   (`jni_android.c`) calls `dev.mygo.Native` (`Native.kt`), which finds the
   module's generated `MygoModule` by its class (`Module.Kotlin`) and
@@ -6266,7 +6284,12 @@ make it work, and phones a fourth:
   any Go thread, attached to the JVM. Kotlin answers asynchronous calls,
   streams and calls into Go through `Native.send`, the one callback, and
   `//mygo:mainthread` calls run on the UI thread through the transport
-  (`nativehost.OnUI`), as views do.
+  (`nativehost.OnUI`), as views do. A Rust module on Android uses
+  `lib_ffi.go`'s purego backend on the 64-bit ABIs, as desktops do, with
+  bionic's `libc.so` for `malloc` and `free` and no main-thread check of
+  its own (`lib_android.go` chooses per module from the generated `Langs`,
+  Kotlin before Rust; `supportedOn` agrees, so a Rust-only module on a
+  32-bit Android ABI returns `errors.ErrUnsupported`).
 
 ## CLI (`cmd/mygo`)
 

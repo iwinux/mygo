@@ -305,7 +305,8 @@ mygo native build [flags] [dir]
 
 Builds the [native modules](native-modules.md) in `dir`, each in the
 language of each platform (Swift on macOS where a module has it,
-otherwise Rust, then Zig; phones build theirs with the app), and the libraries that the packages in `dir`
+otherwise Rust, then Zig; on Android Kotlin when it has it, else Rust;
+phones build theirs with the app), and the libraries that the packages in `dir`
 name in their `mygo-plugin.json`, from their sources, with swift, cargo
 or zig, for every platform, writes the files to publish into
 `.mygo/native/release` of the module, named after their SHA-256, and
