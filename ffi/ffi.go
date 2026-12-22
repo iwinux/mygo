@@ -41,8 +41,8 @@
 // which converts their arguments and results as the C ABI of the platform
 // passes them: integers, floats, pointers, bools, strings (to and from
 // NUL-terminated C strings) and, on some platforms, structs of those.
-// Libraries are loaded once and never unloaded. ffi works on macOS, Linux
-// and Windows on amd64 and arm64; elsewhere Load reports
+// Libraries are loaded once and never unloaded. ffi works on macOS, Linux,
+// Windows and Android on amd64 and arm64; elsewhere Load reports
 // errors.ErrUnsupported.
 package ffi
 
@@ -142,6 +142,10 @@ func EnvVar(name string) string {
 //     libraries go;
 //   - on iOS, the framework named after the library in the app's
 //     Frameworks, where `mygo build` puts a native module's Swift;
+//   - on Android, the directory $MYGO_NATIVE_DIR names, the app's native
+//     library directory, where the installer puts its libraries when it
+//     extracts them (android.extractNativeLibs); else Load reads the
+//     library from the APK $MYGO_APK names;
 //   - the one next to the executable;
 //
 // and, in programs that are not packaged apps, as under `go run` and `go
@@ -164,6 +168,13 @@ func (l *Library) Path() (string, error) {
 	lib := l.lib
 	name := lib.FileName(runtime.GOOS, runtime.GOARCH)
 	var dirs []string
+	if runtime.GOOS == "android" {
+		// Where the installer puts the APK's native libraries, which the
+		// Kotlin host names in MYGO_NATIVE_DIR as it starts Go.
+		if dir := os.Getenv("MYGO_NATIVE_DIR"); dir != "" {
+			dirs = append(dirs, dir)
+		}
+	}
 	if dir, err := mygo.App.Path(mygo.PathResources); err == nil {
 		dirs = append(dirs, dir)
 	}
@@ -274,6 +285,17 @@ func (l *Library) Load() error {
 			return
 		}
 		if l.path, l.err = l.Path(); l.err != nil {
+			if runtime.GOOS == "android" && l.bad == nil && os.Getenv(EnvVar(l.name)) == "" {
+				// The APK's libraries stay inside it unless the installer
+				// extracts them: load the one the APK holds for this ABI.
+				var err error
+				l.handle, err = openFromAPK(l.lib.FileName(runtime.GOOS, runtime.GOARCH))
+				if err == nil {
+					l.path, l.err = "", nil
+					return
+				}
+				l.err = fmt.Errorf("%w (loading from the APK: %v)", l.err, err)
+			}
 			return
 		}
 		if l.handle, l.err = open(l.path); l.err != nil {

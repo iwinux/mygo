@@ -243,7 +243,7 @@ func await(ctx context.Context, id uint64, w *waiter, cancel func(), late func(r
 
 type stream struct {
 	m   *Module
-	lib *library
+	lib library
 	sym string
 	id  uint64
 	ch  chan reply

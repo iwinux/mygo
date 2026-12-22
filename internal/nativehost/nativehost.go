@@ -36,9 +36,6 @@ type KotlinBridge struct {
 	// Op runs one of release (a: the object), cancel and next (a: the
 	// call), or resume (a: the continuation, with status and data).
 	Op func(name, op string, a uint64, status int64, data []byte)
-	// Malloc returns the address of n bytes of C memory, which Free frees.
-	Malloc func(n int) uintptr
-	Free   func(p uintptr)
 }
 
 // Handle answers what Kotlin tells Go through the callback modules share

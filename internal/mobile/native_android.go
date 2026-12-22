@@ -57,8 +57,6 @@ func init() {
 		Op: func(name, op string, a uint64, status int64, data []byte) {
 			C.mygo_native_op(cstr(name), cstr(op), C.uint64_t(a), C.int64_t(status), bytePtr(data), C.size_t(len(data)))
 		},
-		Malloc: func(n int) uintptr { return uintptr(C.malloc(C.size_t(n))) },
-		Free:   func(p uintptr) { C.free(unsafe.Add(nil, p)) },
 	}
 }
 
