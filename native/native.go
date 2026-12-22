@@ -115,30 +115,96 @@ type Module struct {
 
 	once   sync.Once
 	loaded atomic.Bool
-	lib    *library
+	lib    library
 	err    error
 }
 
-// supported reports whether an implementation of the module runs here:
-// on phones their own language, Swift on iOS and Kotlin on Android;
-// elsewhere Rust and Zig everywhere package ffi loads libraries, Swift on
-// macOS, and on Linux under go test and go run.
-func (m *Module) supported() bool {
-	return supportedOn(runtime.GOOS, m.Langs, m.SwiftOS, mygo.App.IsPackaged())
+// library is a loaded implementation of a module: a dynamic library
+// through purego, or on Android Kotlin through JNI. Its methods are the
+// platform's (lib_ffi.go, lib_android.go, lib_other.go).
+type library interface {
+	invoke(m *Module, name string, h uint64, args []byte, call uint64) reply
+	directSym(m *Module, name string, h uint64, args []uintptr) uintptr
+	release(m *Module, h uint64)
+	cancel(m *Module, call uint64)
+	next(m *Module, call uint64)
+	resume(m *Module, cont uint64, status int64, data []byte)
 }
 
-func supportedOn(goos string, langs, swiftOS []string, packaged bool) bool {
+// lastModule numbers the modules as they load.
+var lastModule atomic.Uint64
+
+func (m *Module) load() (library, error) {
+	if !m.loaded.Load() {
+		m.loadOnce()
+	}
+	return m.lib, m.err
+}
+
+// loadOnce opens the module, once. On Linux, Swift takes the thread that
+// loads it for the main actor's, and ends the process when a method of the
+// main thread runs on another. A module in Swift alone opens on the main
+// thread there, which must not be waiting for the caller, as for a method of
+// the main thread. Before App.Run or after the app quit, it opens on the
+// caller's.
+func (m *Module) loadOnce() {
+	open := func() {
+		// The modules it uses first, and neither these nor the wait for the
+		// main thread inside once: that thread may be loading the module too.
+		for _, name := range m.Deps {
+			if dep := registered(name); dep != nil {
+				dep.load()
+			}
+		}
+		m.once.Do(func() { m.lib, m.err = m.open() })
+		m.loaded.Store(true)
+	}
+	if runtime.GOOS != "linux" || !m.onlySwift() || mygo.App.IsPackaged() || onMain(MainThread, open) != nil {
+		open()
+	}
+}
+
+// onlySwift reports whether the module has no Rust or Zig, which Linux runs
+// rather than its Swift.
+func (m *Module) onlySwift() bool {
+	return slices.Contains(m.Langs, "swift") && !slices.Contains(m.Langs, "rust") && !slices.Contains(m.Langs, "zig")
+}
+
+// supported reports whether an implementation of the module runs here:
+// on phones their own language, Swift on iOS and Kotlin or 64-bit Rust on
+// Android; elsewhere Rust and Zig everywhere package ffi loads libraries,
+// Swift on macOS, and on Linux under go test and go run.
+func (m *Module) supported() bool {
+	return supportedOn(runtime.GOOS, runtime.GOARCH, m.Langs, m.SwiftOS, mygo.App.IsPackaged())
+}
+
+// androidLanguage returns the language that implements a module whose
+// directories are langs on Android for goarch: Kotlin if it has it, else
+// Rust on the 64-bit ABIs, as package ffi and the CLI choose it. "" when
+// it has neither.
+func androidLanguage(langs []string, goarch string) string {
+	switch {
+	case slices.Contains(langs, "kotlin"):
+		return "kotlin"
+	case slices.Contains(langs, "rust") && (goarch == "arm64" || goarch == "amd64"):
+		return "rust"
+	}
+	return ""
+}
+
+func supportedOn(goos, goarch string, langs, swiftOS []string, packaged bool) bool {
 	if len(swiftOS) == 0 {
 		swiftOS = []string{"macos"}
+	}
+	if goos == "android" {
+		// Kotlin runs through JNI, and Rust on 64-bit ABIs through purego;
+		// Kotlin wins when a module has both.
+		return androidLanguage(langs, goarch) != ""
 	}
 	for _, l := range langs {
 		switch goos {
 		case "ios":
 			if l == "swift" && slices.Contains(swiftOS, "ios") {
-				return true
-			}
-		case "android":
-			if l == "kotlin" {
 				return true
 			}
 		default:

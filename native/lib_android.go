@@ -6,23 +6,27 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"sync/atomic"
+	"runtime"
 
 	"github.com/egoist/mygo/internal/nativehost"
 )
 
-// On Android a module is implemented in Kotlin, which Go calls through
-// JNI (nativehost.Kotlin, which the host's Go side sets): the generated
-// Kotlin object of the module decodes the arguments, calls the
-// implementation and encodes its answer, as a Swift library's C functions
-// do elsewhere. Kotlin tells Go what happens later through one native
-// method, which reaches handle as purego's callback does on desktops.
+// On Android a module's implementation is Kotlin, which Go calls through
+// JNI (nativehost.Kotlin, which the host's Go side sets), or Rust, a
+// native library which Go calls through purego as it does on desktops.
+// The CLI builds one implementation per module on Android: Kotlin when it
+// has it, else Rust (moduleLang). Both can be in one app, and the
+// generated Go names the languages the module has, which choose here.
 
-// lastModule numbers the modules as they load.
-var lastModule atomic.Uint64
-
-// library is a module's Kotlin, by the name it registered under.
-type library struct{ name string }
+func (m *Module) open() (library, error) {
+	switch androidLanguage(m.Langs, runtime.GOARCH) {
+	case "kotlin":
+		return m.openKotlin()
+	case "rust":
+		return m.openFFI()
+	}
+	return nil, errors.ErrUnsupported
+}
 
 func init() {
 	nativehost.Handle = func(kind, id uint64, status int64, data []byte) (int64, []byte, bool) {
@@ -36,16 +40,11 @@ func init() {
 	}
 }
 
-func (m *Module) load() (*library, error) {
-	m.once.Do(func() { m.lib, m.err = m.open() })
-	return m.lib, m.err
-}
-
-func (m *Module) open() (*library, error) {
+// openKotlin initializes the module's Kotlin, whose generated object the
+// host loads by its class's name (m.Kotlin). Kotlin tells Go what happens
+// later through nativehost.Handle, as purego's callback does on desktops.
+func (m *Module) openKotlin() (library, error) {
 	k := nativehost.Kotlin
-	if !m.supported() {
-		return nil, errors.ErrUnsupported
-	}
 	if k == nil {
 		return nil, errors.New("native: the app's host has no native modules: build it with mygo build -platform android")
 	}
@@ -64,20 +63,14 @@ func (m *Module) open() (*library, error) {
 		modules.Delete(idx)
 		return nil, fmt.Errorf("native: %s", msg)
 	}
-	return &library{name: m.Name}, nil
+	return &kotlinLibrary{name: m.Name}, nil
 }
 
-// isMainThread reports whether this is Go's main thread, which on phones
-// is not the UI thread: main-thread methods run on the UI thread (onMain).
-func isMainThread() bool { return false }
+// kotlinLibrary is a module implemented in Kotlin, by the name it
+// registered under in nativehost.Kotlin.
+type kotlinLibrary struct{ name string }
 
-// LibraryName is the name of a module's implementation on Android: its
-// Gradle library in the app.
-func LibraryName(module string) string { return module }
-
-func (l *library) sym(m *Module, name string) (uintptr, error) { return 1, nil }
-
-func (l *library) invoke(m *Module, name string, h uint64, args []byte, call uint64) reply {
+func (l *kotlinLibrary) invoke(m *Module, name string, h uint64, args []byte, call uint64) reply {
 	b := nativehost.Kotlin.Invoke(l.name, name, h, args, call)
 	if len(b) < 8 {
 		return reply{status: statusOK}
@@ -85,8 +78,8 @@ func (l *library) invoke(m *Module, name string, h uint64, args []byte, call uin
 	return reply{status: int64(binary.LittleEndian.Uint64(b)), data: b[8:]}
 }
 
-// direct calls a method of numbers by its name.
-func (l *library) directSym(m *Module, name string, h uint64, args []uintptr) uintptr {
+// directSym calls a method of numbers by its name.
+func (l *kotlinLibrary) directSym(m *Module, name string, h uint64, args []uintptr) uintptr {
 	a := make([]uint64, len(args))
 	for i, v := range args {
 		a[i] = uint64(v)
@@ -94,29 +87,17 @@ func (l *library) directSym(m *Module, name string, h uint64, args []uintptr) ui
 	return uintptr(nativehost.Kotlin.Direct(l.name, name, h, a))
 }
 
-func (l *library) release(m *Module, h uint64) { nativehost.Kotlin.Op(l.name, "release", h, 0, nil) }
-func (l *library) cancel(m *Module, call uint64) {
+func (l *kotlinLibrary) release(m *Module, h uint64) {
+	nativehost.Kotlin.Op(l.name, "release", h, 0, nil)
+}
+func (l *kotlinLibrary) cancel(m *Module, call uint64) {
 	nativehost.Kotlin.Op(l.name, "cancel", call, 0, nil)
 }
-func (l *library) next(m *Module, call uint64) { nativehost.Kotlin.Op(l.name, "next", call, 0, nil) }
-func (l *library) resume(m *Module, cont uint64, status int64, data []byte) {
+func (l *kotlinLibrary) next(m *Module, call uint64) {
+	nativehost.Kotlin.Op(l.name, "next", call, 0, nil)
+}
+func (l *kotlinLibrary) resume(m *Module, cont uint64, status int64, data []byte) {
 	nativehost.Kotlin.Op(l.name, "resume", cont, status, data)
-}
-
-// The replies of Kotlin are Go's memory.
-func freeBlock(uintptr) {}
-
-func allocate(n int) uintptr {
-	if k := nativehost.Kotlin; k != nil {
-		return k.Malloc(max(n, 1))
-	}
-	return 0
-}
-
-func deallocate(p uintptr) {
-	if k := nativehost.Kotlin; k != nil {
-		k.Free(p)
-	}
 }
 
 // releaseSurface has no surfaces to release: Kotlin implementations take

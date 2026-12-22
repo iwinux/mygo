@@ -80,6 +80,11 @@ object HostImpl : HostCalls {
         if (::app.isInitialized) return
         run {
             app = c.applicationContext
+            // Where the app's native libraries are: the Rust of its native
+            // modules, which package ffi loads from nativeLibraryDir when
+            // extracted, else from the APK.
+            Os.setenv("MYGO_NATIVE_DIR", app.applicationInfo.nativeLibraryDir, true)
+            Os.setenv("MYGO_APK", app.applicationInfo.sourceDir, true)
             context = MutableContextWrapper(c)
             root = FrameLayout(context)
             ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
