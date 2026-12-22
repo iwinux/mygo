@@ -237,8 +237,19 @@ func (f *fingers) dragHandle(x, y float32) {
 		f.e.handle(func() { s.SetTextSelection(to) })
 		f.haptic("selection")
 	}
-	// The system's magnifier is in the window's DIPs, which a zoom scales.
+	// The magnifier shows the line the caret or handle being dragged is
+	// on, centred on it, as Android's and iOS's do, not the line under
+	// the finger below it. Once that scrolls out from under the finger,
+	// it follows the finger as it did before. It is in the window's DIPs,
+	// which a zoom scales.
 	at := f.e.windowPoint(Point{x, y})
+	if _, a, b, newSel, ok := f.handles(); ok {
+		r := b
+		if t.held == handleStart && newSel.Start != newSel.End {
+			r = a
+		}
+		at = f.e.windowPoint(Point{float32(r.X), float32(r.Y + r.H/2)})
+	}
 	f.touchSurface(func(s platform.TouchSurface) { s.ShowMagnifier(float64(at.X), float64(at.Y)) })
 	t.caretAt = f.now()
 	f.e.mark(f.e.root, dirtyPaint)
