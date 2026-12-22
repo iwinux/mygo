@@ -37,10 +37,10 @@ import (
 
 // androidABIs are the ABIs apps ship for: what Google Play asks of apps
 // with native code, and the emulators'.
-var androidABIs = []struct{ abi, goarch, triple string }{
-	{"arm64-v8a", "arm64", "aarch64-linux-android"},
-	{"armeabi-v7a", "arm", "armv7a-linux-androideabi"},
-	{"x86_64", "amd64", "x86_64-linux-android"},
+var androidABIs = []struct{ abi, goarch, triple, rust string }{
+	{"arm64-v8a", "arm64", "aarch64-linux-android", "aarch64-linux-android"},
+	{"armeabi-v7a", "arm", "armv7a-linux-androideabi", "armv7-linux-androideabi"},
+	{"x86_64", "amd64", "x86_64-linux-android", "x86_64-linux-android"},
 }
 
 // androidABI is the Android name of an ABI named by it or by its GOARCH,
@@ -179,7 +179,7 @@ func versionLess(a, b string) bool {
 
 // buildGo builds the app's Go code for abi into jniLibs/<abi>/libmygoapp.so.
 func (t *androidToolchain) buildGo(ctx context.Context, c, dc *Config, tk *task, opts buildOptions, abi, jniLibs string) error {
-	var a struct{ abi, goarch, triple string }
+	var a struct{ abi, goarch, triple, rust string }
 	for _, x := range androidABIs {
 		if x.abi == abi {
 			a = x
@@ -753,7 +753,7 @@ func (o Android) versionCode(version string) int {
 // :app:assembleRelease, with the app's Go libraries in jniLibs and its
 // resources, manifest and icons in work. A debug build is debuggable, a
 // release one too (mygo build -debug).
-func (t *androidToolchain) gradle(ctx context.Context, c, dc *Config, dir, work, jniLibs string, debug bool, tasks ...string) error {
+func (t *androidToolchain) gradle(ctx context.Context, c, dc *Config, dir, work, jniLibs string, debug bool, tk *task, tasks ...string) error {
 	res := filepath.Join(work, "res")
 	os.RemoveAll(res)
 	hasIcon, err := androidIcons(dc, res)
@@ -807,6 +807,9 @@ func (t *androidToolchain) gradle(ctx context.Context, c, dc *Config, dir, work,
 	}
 	nativeModules, err := androidModules(mods, dir)
 	if err != nil {
+		return err
+	}
+	if err := t.buildRustModules(ctx, c, mods, dir, jniLibs, abisIn(jniLibs), debug, tk); err != nil {
 		return err
 	}
 	props := map[string]string{
@@ -947,7 +950,7 @@ func buildAndroid(c *Config, opts buildOptions, arch string) ([]string, error) {
 			return lastSkipErr
 		}
 		tk.set("building the APK and the bundle (Gradle)")
-		return t.gradle(context.Background(), c, c, dir, work, jniLibs, opts.debug, ":app:assembleRelease", ":app:bundleRelease")
+		return t.gradle(context.Background(), c, c, dir, work, jniLibs, opts.debug, tk, ":app:assembleRelease", ":app:bundleRelease")
 	}()
 	if err := tk.end(err, "Built for Android"); err != nil {
 		return nil, err
@@ -1059,7 +1062,7 @@ func (s *devSession) buildAndroidDev(ctx context.Context, c, dc *Config, t *task
 	s.androidHost = key
 	s.installedOn = s.device.id
 	t.set("building the APK (Gradle)")
-	if err := tc.gradle(ctx, c, dc, dir, opts.work, jniLibs, true, ":app:assembleDebug"); err != nil {
+	if err := tc.gradle(ctx, c, dc, dir, opts.work, jniLibs, true, t, ":app:assembleDebug"); err != nil {
 		return "", err
 	}
 	apk := filepath.Join(stage, dc.slug()+".apk")
