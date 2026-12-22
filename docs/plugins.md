@@ -55,11 +55,12 @@ JavaScript package whose functions call them. The app uses the Go half with
   returns its error and changes nothing. It is all Go.
 - Camera (`plugins/camera`): on phones a camera's live preview in native
   UI, its photos and the QR codes it sees ([Phones](mobile/plugins.md)).
-  `camera.ReadCodes` reads the QR codes in an image's bytes, a screenshot
-  or a pasted or picked image, on macOS as on iOS (Vision) and Android
-  (ZXing); on Windows, Linux and in browsers it reports
-  `errors.ErrUnsupported` for now. It waits for the system's reader: call
-  it off the main goroutine.
+  `camera.Options.OnError` tells why its preview could not start
+  (`ErrPermission`, `ErrNoCamera`, or the native error). `camera.ReadCodes`
+  reads the QR codes in an image's bytes, a screenshot or a pasted or picked
+  image, on macOS as on iOS (Vision) and Android (ZXing); on Windows, Linux
+  and in browsers it reports `errors.ErrUnsupported` for now. It waits for
+  the system's reader: call it off the main goroutine.
 - [Screen capture](plugins/screencapture.md): screenshots of displays and
   windows, and recordings of them as frames, with ScreenCaptureKit,
   Windows.Graphics.Capture and PipeWire. It is all Go.
