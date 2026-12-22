@@ -476,7 +476,7 @@ func (f *fingers) pointer(ev *platform.SurfaceEvent) bool {
 		if h := f.handleAt(x, y); h != handleNone {
 			// A text handle takes the finger before what is under it;
 			// the edit menu goes while it drags.
-			f.tx.held = h
+			f.tx.held, f.tx.handleMoved = h, false
 			f.hideEditMenu()
 			return true
 		}
@@ -508,6 +508,9 @@ func (f *fingers) pointer(ev *platform.SurfaceEvent) bool {
 			return false
 		}
 		if f.tx.held != handleNone {
+			if !f.tx.handleMoved && math.Hypot(float64(x-t.x0), float64(y-t.y0)) >= float64(f.slop()) {
+				f.tx.handleMoved = true
+			}
 			f.dragHandle(x, y)
 			return true
 		}
@@ -619,7 +622,13 @@ func (f *fingers) pointer(ev *platform.SurfaceEvent) bool {
 		}
 		if f.tx.held != handleNone {
 			t.down = false
+			moved := f.tx.handleMoved
 			f.releaseHandle()
+			if ev.Kind == platform.PointerUp && !ev.Canceled && !moved {
+				// A tap on a caret or selection handle asks for the
+				// keyboard again, as one on the input does.
+				f.showKeyboard()
+			}
 			return true
 		}
 		if ev.Canceled || ev.Kind == platform.PointerCancel {

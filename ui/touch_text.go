@@ -41,8 +41,10 @@ type touchText struct {
 	// caretAt is when the caret handle started showing: keys typed hide
 	// it.
 	caretAt time.Time
-	// held is the handle a finger holds.
-	held int
+	// held is the handle a finger holds, and handleMoved that the finger
+	// moved past the slop while holding it, so lifting was no tap.
+	held        int
+	handleMoved bool
 	// menu says the system's edit menu shows, which menuFocus had the
 	// focus as it came: it goes as a finger lands, keys type, or the
 	// focus leaves what it was for, as Android's TextView has it.
@@ -581,6 +583,18 @@ func (f *fingers) textDown() {
 	f.hideEditMenu()
 }
 
+// showKeyboard asks for the on-screen keyboard the user may have dismissed
+// while the focused text input kept the focus, as a tap on it asks, as
+// Android's TextView does.
+func (f *fingers) showKeyboard() {
+	e := f.e
+	if id := e.focused; id == 0 || e.n(id).flags&flagTextInput == 0 {
+		return
+	}
+	e.keyboardShows++
+	e.updateTextInput()
+}
+
 // textTapped follows a finger's tap, once the window took it: on a text
 // input, which it placed the caret of, the caret's handle shows, and
 // tapped again on the caret, the menu of what can be done there, unless
@@ -594,8 +608,7 @@ func (f *fingers) textTapped() {
 	if id == t.tapFocus {
 		// Tapped again, it asks for the keyboard the user may have
 		// dismissed, as Android's TextView does.
-		e.keyboardShows++
-		e.updateTextInput()
+		f.showKeyboard()
 	}
 	c, ok := f.textClient()
 	if !ok {
