@@ -1,4 +1,4 @@
-//go:build (darwin || linux || windows) && !android
+//go:build darwin || linux || windows
 
 package native
 
@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -23,12 +22,9 @@ import (
 	"github.com/egoist/mygo/internal/nativelib"
 )
 
-// lastModule numbers the modules as they load.
-var lastModule atomic.Uint64
-
-// library is the loaded implementation of a module: a native library,
-// found and loaded as package ffi finds and loads any (see ffi.Library.Path).
-type library struct {
+// ffiLibrary is a module's implementation as a native library, found and
+// loaded as package ffi finds and loads any (see ffi.Library.Path).
+type ffiLibrary struct {
 	lib  *ffi.Library
 	syms sync.Map // name → uintptr
 }
@@ -38,17 +34,25 @@ var libc struct {
 	malloc   uintptr
 	free     uintptr
 	isMain   uintptr
-	callback uintptr
 	err      error
+	cbOnce   sync.Once
+	callback uintptr
 }
 
 func loadLibc() error {
 	libc.once.Do(func() {
-		if libc.malloc, libc.free, libc.isMain, libc.err = openLibc(); libc.err != nil {
-			return
-		}
-		// One callback for every module, created once: purego's
-		// callbacks are never freed.
+		libc.malloc, libc.free, libc.isMain, libc.err = openLibc()
+	})
+	return libc.err
+}
+
+// libcCallback returns the one callback every module shares, created once
+// when a module's library loads: purego's callbacks are never freed.
+func libcCallback() uintptr {
+	if loadLibc() != nil {
+		return 0
+	}
+	libc.cbOnce.Do(func() {
 		libc.callback = purego.NewCallback(func(kind, id, status, data, n uintptr) uintptr {
 			var in []byte
 			if n > 0 {
@@ -63,7 +67,7 @@ func loadLibc() error {
 			return p
 		})
 	})
-	return libc.err
+	return libc.callback
 }
 
 func isMainThread() bool {
@@ -99,12 +103,10 @@ func readBlock(p uintptr) reply {
 
 func freeBlock(p uintptr) { purego.SyscallN(libc.free, p) }
 
-func (m *Module) load() (*library, error) {
-	m.once.Do(func() { m.lib, m.err = m.open() })
-	return m.lib, m.err
-}
-
-func (m *Module) open() (*library, error) {
+// openFFI loads the module's implementation with package ffi: a Rust or
+// Zig library on every platform, and Swift under go test on Linux. On
+// Android it is a Rust module's library.
+func (m *Module) openFFI() (library, error) {
 	min := m.MinMacOS
 	if runtime.GOOS == "ios" {
 		min = m.MinIOS
@@ -133,7 +135,7 @@ func (m *Module) open() (*library, error) {
 	if err := fl.Load(); err != nil {
 		return nil, fmt.Errorf("native: %w", err)
 	}
-	lib := &library{lib: fl}
+	lib := &ffiLibrary{lib: fl}
 	init, err := lib.sym(m, "init")
 	if err != nil {
 		return nil, err
@@ -143,7 +145,7 @@ func (m *Module) open() (*library, error) {
 	modules.Store(idx, m)
 	// The implementation allocates the blocks it gives Go, and frees those
 	// Go gives it, with the C library's malloc and free, as Go does.
-	purego.SyscallN(init, libc.callback, uintptr(idx<<contBits), libc.malloc, libc.free)
+	purego.SyscallN(init, libcCallback(), uintptr(idx<<contBits), libc.malloc, libc.free)
 	return lib, nil
 }
 
@@ -186,7 +188,7 @@ func inModuleCache(dir string) bool {
 // mygo native build -target host made for go test and go run, in the module's .mygo/native, once the
 // Swift sources are newer: the build would not be what they say.
 func (m *Module) checkFresh(l *ffi.Library) error {
-	if m.Dir == "" || mygo.App.IsPackaged() {
+	if m.Dir == "" || mygo.App.IsPackaged() || runtime.GOOS == "android" {
 		return nil
 	}
 	path, err := l.Path()
@@ -236,7 +238,7 @@ func newestSource(dir string) time.Time {
 	return t
 }
 
-func (l *library) sym(m *Module, name string) (uintptr, error) {
+func (l *ffiLibrary) sym(m *Module, name string) (uintptr, error) {
 	if p, ok := l.syms.Load(name); ok {
 		return p.(uintptr), nil
 	}
@@ -249,7 +251,7 @@ func (l *library) sym(m *Module, name string) (uintptr, error) {
 	return p, nil
 }
 
-func (l *library) invoke(m *Module, name string, h uint64, args []byte, call uint64) reply {
+func (l *ffiLibrary) invoke(m *Module, name string, h uint64, args []byte, call uint64) reply {
 	fn, err := l.sym(m, name)
 	if err != nil {
 		return reply{status: statusError, data: errorBlock(err)}
@@ -262,23 +264,23 @@ func (l *library) invoke(m *Module, name string, h uint64, args []byte, call uin
 	return readBlock(p)
 }
 
-func (l *library) simple(m *Module, name string, args ...uintptr) {
+func (l *ffiLibrary) simple(m *Module, name string, args ...uintptr) {
 	if fn, err := l.sym(m, name); err == nil {
 		purego.SyscallN(fn, args...)
 	}
 }
 
-func (l *library) release(m *Module, h uint64)   { l.simple(m, "release", uintptr(h)) }
-func (l *library) cancel(m *Module, call uint64) { l.simple(m, "cancel", uintptr(call)) }
-func (l *library) next(m *Module, call uint64)   { l.simple(m, "next", uintptr(call)) }
+func (l *ffiLibrary) release(m *Module, h uint64)   { l.simple(m, "release", uintptr(h)) }
+func (l *ffiLibrary) cancel(m *Module, call uint64) { l.simple(m, "cancel", uintptr(call)) }
+func (l *ffiLibrary) next(m *Module, call uint64)   { l.simple(m, "next", uintptr(call)) }
 
 // resume answers a continuation with a block the platform frees.
-func (l *library) resume(m *Module, cont uint64, status int64, data []byte) {
+func (l *ffiLibrary) resume(m *Module, cont uint64, status int64, data []byte) {
 	l.simple(m, "resume", uintptr(cont), newBlock(status, data))
 }
 
 // directSym calls the C function of a method of numbers, by its name.
-func (l *library) directSym(m *Module, name string, h uint64, args []uintptr) uintptr {
+func (l *ffiLibrary) directSym(m *Module, name string, h uint64, args []uintptr) uintptr {
 	fn, err := l.sym(m, name)
 	if err != nil {
 		return 0
@@ -287,7 +289,7 @@ func (l *library) directSym(m *Module, name string, h uint64, args []uintptr) ui
 }
 
 // direct calls fn, a method of numbers, on the object h.
-func (l *library) direct(fn uintptr, h uint64, args []uintptr) uintptr {
+func (l *ffiLibrary) direct(fn uintptr, h uint64, args []uintptr) uintptr {
 	// SyscallN's arguments escape, whatever their size: the fewer, the
 	// less it allocates.
 	a := make([]uintptr, 1+len(args))

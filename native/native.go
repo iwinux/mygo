@@ -114,30 +114,65 @@ type Module struct {
 	Deps []string
 
 	once sync.Once
-	lib  *library
+	lib  library
 	err  error
 }
 
-// supported reports whether an implementation of the module runs here:
-// on phones their own language, Swift on iOS and Kotlin on Android;
-// elsewhere Rust and Zig everywhere package ffi loads libraries, Swift on
-// macOS, and on Linux under go test and go run.
-func (m *Module) supported() bool {
-	return supportedOn(runtime.GOOS, m.Langs, m.SwiftOS, mygo.App.IsPackaged())
+// library is a loaded implementation of a module: a dynamic library
+// through purego, or on Android Kotlin through JNI. Its methods are the
+// platform's (lib_ffi.go, lib_android.go, lib_other.go).
+type library interface {
+	invoke(m *Module, name string, h uint64, args []byte, call uint64) reply
+	directSym(m *Module, name string, h uint64, args []uintptr) uintptr
+	release(m *Module, h uint64)
+	cancel(m *Module, call uint64)
+	next(m *Module, call uint64)
+	resume(m *Module, cont uint64, status int64, data []byte)
 }
 
-func supportedOn(goos string, langs, swiftOS []string, packaged bool) bool {
+// lastModule numbers the modules as they load.
+var lastModule atomic.Uint64
+
+func (m *Module) load() (library, error) {
+	m.once.Do(func() { m.lib, m.err = m.open() })
+	return m.lib, m.err
+}
+
+// supported reports whether an implementation of the module runs here:
+// on phones their own language, Swift on iOS and Kotlin or 64-bit Rust on
+// Android; elsewhere Rust and Zig everywhere package ffi loads libraries,
+// Swift on macOS, and on Linux under go test and go run.
+func (m *Module) supported() bool {
+	return supportedOn(runtime.GOOS, runtime.GOARCH, m.Langs, m.SwiftOS, mygo.App.IsPackaged())
+}
+
+// androidLanguage returns the language that implements a module whose
+// directories are langs on Android for goarch: Kotlin if it has it, else
+// Rust on the 64-bit ABIs, as package ffi and the CLI choose it. "" when
+// it has neither.
+func androidLanguage(langs []string, goarch string) string {
+	switch {
+	case slices.Contains(langs, "kotlin"):
+		return "kotlin"
+	case slices.Contains(langs, "rust") && (goarch == "arm64" || goarch == "amd64"):
+		return "rust"
+	}
+	return ""
+}
+
+func supportedOn(goos, goarch string, langs, swiftOS []string, packaged bool) bool {
 	if len(swiftOS) == 0 {
 		swiftOS = []string{"macos"}
+	}
+	if goos == "android" {
+		// Kotlin runs through JNI, and Rust on 64-bit ABIs through purego;
+		// Kotlin wins when a module has both.
+		return androidLanguage(langs, goarch) != ""
 	}
 	for _, l := range langs {
 		switch goos {
 		case "ios":
 			if l == "swift" && slices.Contains(swiftOS, "ios") {
-				return true
-			}
-		case "android":
-			if l == "kotlin" {
 				return true
 			}
 		default:
