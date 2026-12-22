@@ -463,6 +463,10 @@ type Android struct {
 	// DisableNavigationBarContrast lets app content supply the background
 	// for the three-button navigation bar on Android 10 and later.
 	DisableNavigationBarContrast bool `json:"disableNavigationBarContrast"`
+	// DisableBackup keeps the app's data on the device: Android's cloud
+	// backup and its device-to-device transfer take none of it, for an app
+	// whose data names the device it is on or must not leave it.
+	DisableBackup bool `json:"disableBackup"`
 	// TVBanner puts the app on Android TV's launcher: the banner it shows
 	// there, a 320x180dp PNG or vector drawable (.xml). The manifest then
 	// declares LEANBACK_LAUNCHER, and leanback and a touchscreen as not

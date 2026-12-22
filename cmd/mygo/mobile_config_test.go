@@ -192,6 +192,44 @@ func TestAndroidNetworkSecurity(t *testing.T) {
 	}
 }
 
+// An app that disables backup keeps its data on the device: Android's
+// cloud backup and its device-to-device transfer, which allowBackup alone
+// leaves on from Android 12, take nothing of it. Others keep Android's
+// default.
+func TestAndroidDisableBackup(t *testing.T) {
+	c := &Config{}
+	if m := string(androidManifest(c, nil)); strings.Contains(m, "allowBackup") || strings.Contains(m, "dataExtractionRules") {
+		t.Errorf("backup settings without disableBackup:\n%s", m)
+	}
+	c.Android.DisableBackup = true
+	m := string(androidManifest(c, nil))
+	for _, want := range []string{`android:allowBackup="false"`, `android:dataExtractionRules="@xml/` + androidDataExtractionRules + `"`} {
+		if !strings.Contains(m, want) {
+			t.Errorf("no %s in:\n%s", want, m)
+		}
+	}
+	res := t.TempDir()
+	if err := writeAndroidDataExtractionRules(res); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(res, "xml", androidDataExtractionRules+".xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, section := range []string{"cloud-backup", "device-transfer"} {
+		s := string(b)
+		i, j := strings.Index(s, "<"+section+">"), strings.Index(s, "</"+section+">")
+		if i < 0 || j < i {
+			t.Fatalf("no %s in:\n%s", section, s)
+		}
+		for _, d := range []string{"root", "file", "database", "sharedpref", "external", "device_root", "device_file", "device_database", "device_sharedpref"} {
+			if want := `<exclude domain="` + d + `" path="." />`; !strings.Contains(s[i:j], want) {
+				t.Errorf("%s does not exclude %s:\n%s", section, d, s)
+			}
+		}
+	}
+}
+
 // An app link with a path opens only that path in the app; the host's
 // other pages stay in the browser.
 func TestAndroidAppLinkPath(t *testing.T) {
