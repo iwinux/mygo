@@ -38,7 +38,7 @@
 
 ## 编写插件
 
-手机上的原生代码最好写成[原生模块](../native-modules.md)：一个 Go 接口，在 iOS 上用 Swift 实现，在 Android 上用 Kotlin 实现，Go 像调用普通 Go 值一样调用它，带有它的类型、错误、流和回调，`mygo dev` 和 `mygo build` 随应用从源码构建它。同一个模块在 macOS 上可以是 Swift，在其他桌面上可以是 Rust 或 Zig：
+手机上的原生代码最好写成[原生模块](../native-modules.md)：一个 Go 接口，在 iOS 上用 Swift 实现，在 Android 上用 Kotlin（或模块没有 Kotlin 时的 Rust）实现，Go 像调用普通 Go 值一样调用它，带有它的类型、错误、流和回调，`mygo dev` 和 `mygo build` 随应用从源码构建它。同一个模块在 macOS 上可以是 Swift，在其他桌面上可以是 Rust 或 Zig：
 
 ```sh
 mygo native new -lang swift,kotlin torch

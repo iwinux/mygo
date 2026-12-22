@@ -30,11 +30,12 @@ language, built with that language's tools:
 |---|---|---|
 | `swift/` | Swift, as a Swift package | macOS and iOS, as its `Package.swift` names them (and Linux under `go test`, with Foundation alone) |
 | `kotlin/` | Kotlin, as an Android library of Gradle | Android |
-| `rust/` | Rust, as a crate | macOS, Linux, Windows |
+| `rust/` | Rust, as a crate | macOS, Linux, Windows, Android (when the module has no `kotlin/`) |
 | `zig/` | Zig, as a package | macOS, Linux, Windows |
 
 A module may have several: each platform gets one, Swift on iOS, Kotlin on
-Android, Swift on macOS where there is one, and otherwise Rust, then Zig.
+Android when the module has it, else Rust, Swift on macOS where there is
+one, and otherwise Rust, then Zig.
 So a module can use Apple's frameworks on Macs and iPhones, Android's on
 Android phones and a Rust crate elsewhere, behind the same Go interface
 (see [Phones](#phones)). The Go side says what a module does, and each directory how. On
@@ -396,7 +397,8 @@ Go as an error.
 
 ## Rust and Zig
 
-The same module implemented in Rust, on every platform: `rust/` is a crate
+The same module implemented in Rust, on every platform including Android
+(where a module that also has `kotlin/` uses its Kotlin instead): `rust/` is a crate
 whose `lib.rs` declares the generated `mod mygo;` and implements its trait,
 with a crate from crates.io in `Cargo.toml`:
 
@@ -543,12 +545,15 @@ returning a `*native.Buffer`, rather than taking one.
 
 iPhones and Android phones build a module from its sources, with the app:
 `mygo dev` and `mygo build` for `-platform ios` build its Swift with
-`xcodebuild` into a framework of the app, and for `-platform android` add
-its Kotlin to the app's Gradle build, one library per module. They never
-use published builds: iOS signs what it runs with the app, and an
-Android app's libraries are its own build. A module has no
-implementation on a phone without the directory, and its constructors
-return `errors.ErrUnsupported` there, as on any platform it lacks.
+`xcodebuild` into a framework of the app, and for `-platform android`
+add its Kotlin to the app's Gradle build, one library per module, and
+cross-compile its Rust into the APK's `lib/<abi>/lib<Module>.so` with
+cargo and the NDK's clang. A module with both `kotlin/` and `rust/` uses
+its Kotlin on Android; `zig/` does not build for Android. They never use
+published builds: iOS signs what it runs with the app, and an Android
+app's libraries are its own build. A module has no implementation on a
+phone without a directory for it, and its constructors return
+`errors.ErrUnsupported` there, as on any platform it lacks.
 
 ### Swift on iOS
 
@@ -653,6 +658,32 @@ later do, and for older NDKs the module's `CMakeLists.txt` adds
 `plugins/sqlite/internal/sqlitecore`, does so: its Kotlin calls SQLite's
 amalgamation, which its CMake downloads, pinned by its SHA-256, and its
 Swift links the same SQLite as a binary framework.
+
+### Rust on Android
+
+A module with `rust/` and no `kotlin/` runs its Rust crate on Android
+too, as it does on desktops, on the **64-bit ABIs only** (`arm64-v8a` and
+`x86_64`), as package `ffi` does: once the SDK's NDK and cargo have the
+targets (`rustup target add aarch64-linux-android x86_64-linux-android`),
+`mygo build -platform android` and `mygo dev -platform android`
+cross-compile the crate for each 64-bit ABI among the app's
+(`android.abis`, whose default includes the 32-bit `arm`), with the
+NDK's clang as linker, and pack `lib<Module>.so` into the APK's
+`jniLibs` for that ABI. A build for `armeabi-v7a` with a Rust module is
+refused: leave `arm` out of `android.abis`, as `["arm64-v8a", "x86_64"]`,
+or implement the module in Kotlin. On a 32-bit Android ABI a Rust-only
+module is unsupported, like a module without an implementation there.
+A release build uses cargo's release profile and strips the library with
+the NDK's `llvm-strip --strip-unneeded`; a debug build keeps its symbols.
+The builds are cached as desktops' are. The module's dependencies build
+and load first; in Rust, structs and enums of another module are
+generated into the dependent's `mygo.rs`, so its library links none of
+theirs. The installed library is loaded from the APK's `lib/<abi>` (or
+the app's native library directory when the installer extracts them; the
+Kotlin host names both), and the module calls Go through the same purego
+path as on desktops: threads in `rust/` are called on any thread as
+there, `//mygo:mainthread` methods hop to the Android UI thread. A
+Kotlin module keeps its JNI path beside it in the same app.
 
 ## Objects
 
@@ -947,7 +978,11 @@ its own class, not a copy.
 
 Go's imports are the dependencies between modules: there is nothing to add
 to `Package.swift`. The generated declarations of a module are `public`
-for others to see; its Go package loads the modules it uses first.
+for others to see; its Go package loads the modules it uses first. Rust
+and Zig do not link another module's library: their generated code copies
+the other module's structs and enums into its own `mygo.rs` or
+`mygo.zig`, and Go loads the module's dependency first (`Deps`), from its
+library on Android too.
 `mygo dev`, `mygo build` and `mygo native check` build the modules a
 module uses before it, each from its own Swift package, and build it
 with their Swift modules and libraries, which it links: the app gets each
@@ -1130,7 +1165,8 @@ darwin/universal` build them); for `kotlin/`, what
 Android apps need already, the Android SDK and Gradle's JDK
 ([phones](mobile/README.md#what-you-need)), and CMake from the SDK Manager for
 modules with C; for `rust/`, cargo
-([rustup](https://rustup.rs)); for `zig/`, [Zig](https://ziglang.org) 0.16.
+([rustup](https://rustup.rs)), and on Android also the NDK and the Rust
+targets of its ABIs; for `zig/`, [Zig](https://ziglang.org) 0.16.
 `mygo doctor` says which are installed.
 
 `mygo dev` regenerates the module when its interface changes, rebuilds the
@@ -1140,9 +1176,12 @@ builds the implementation of every module for the platform it builds for,
 in release mode: Swift universal for arm64 and x86_64, signed with the
 frameworks it brings, before it signs and notarizes the app
 ([distribution](distribution.md)), and Rust and Zig as the libraries of
-each architecture, among the app's resources. cargo and Zig keep their
-files in `.mygo/native` of the Go module, not in the module's directories:
-keep `.mygo/` in your `.gitignore`, as the projects `mygo init` makes do.
+each architecture, among the app's resources; on Android, a Rust module's
+library is built for each of the app's ABIs with the NDK's clang, stripped
+with its `llvm-strip`, and put in the APK's native libraries. cargo and Zig
+keep their files in `.mygo/native` of the Go module, not in the module's
+directories: keep `.mygo/` in your `.gitignore`, as the projects `mygo
+init` makes do.
 
 The CLI keeps what it builds in the user's cache (`mygo/native-builds`
 under `~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` on
@@ -1252,7 +1291,8 @@ off a Mac, are skipped, listed at the end, and left as they were in
 - **Swift** builds on a Mac.
 - **Zig** cross-compiles to every platform, macOS included.
 - **Rust** needs each target (`rustup target add aarch64-unknown-linux-gnu`
-  …) and a linker for it: with
+  …, and the 64-bit Android ABIs' `aarch64-linux-android`,
+  `x86_64-linux-android` with the app) and a linker for it: with
   [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild)
   installed, the CLI links Linux and Windows libraries with Zig. macOS
   libraries need Apple's SDK: build them on a Mac.
@@ -1330,8 +1370,9 @@ The generated Go calls the implementation's library, which package `ffi`
 finds and loads, through purego, with no cgo, as MyGo calls the system:
 one C entry point per method, which the generated Swift exports with
 `@_cdecl`, Rust with `#[no_mangle] extern "C"` and Zig with `export`
-(on Android, the generated Kotlin's `invoke`, which the host's JNI calls),
-and
+(on Android, the generated Kotlin's `invoke`, which the host's JNI calls,
+while a Rust module there uses the same C entry points as on desktops,
+loaded from the app's native library directory), and
 one Go callback shared by every module, for results of asynchronous
 methods, the values of streams, callbacks, and calls into interfaces Go
 implements. The three languages share this one interface, so Go does not
@@ -1504,9 +1545,9 @@ func Greeting(name string) string {
 }
 ```
 
-Libraries are loaded once and stay loaded. `ffi` works on macOS, Linux and
-Windows on amd64 and arm64; elsewhere, as in browsers, `Load` returns an
-error that wraps `errors.ErrUnsupported`.
+Libraries are loaded once and stay loaded. `ffi` works on macOS, Linux,
+Windows and Android on amd64 and arm64; elsewhere, as in browsers, `Load`
+returns an error that wraps `errors.ErrUnsupported`.
 
 ### Where libraries are found
 
@@ -1515,13 +1556,16 @@ error that wraps `errors.ErrUnsupported`.
 1. the file `$MYGO_NATIVE_<NAME>` names (`MYGO_NATIVE_ADDER`);
 2. the one among the app's resources (or `Frameworks`), where `mygo dev`
    and `mygo build` put it, signed with the app on macOS;
-3. the one next to the executable;
+3. on Android, the one in the app's native library directory
+   (`$MYGO_NATIVE_DIR`), else in the APK (`$MYGO_APK`), as its
+   `lib/<abi>/lib<name>.so`;
+4. the one next to the executable;
 
 and, in programs that are not packaged apps:
 
-4. the one the CLI built, in `.mygo/native/<goos>-<goarch>` of the module
+5. the one the CLI built, in `.mygo/native/<goos>-<goarch>` of the module
    of the working directory;
-5. the published one, downloaded once into the user's cache and checked
+6. the published one, downloaded once into the user's cache and checked
    against its SHA-256.
 
 Packaged apps never download libraries: the production builds of `mygo

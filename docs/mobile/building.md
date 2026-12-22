@@ -30,7 +30,7 @@ which Android needs no more; `android.v1Signing` adds it for the phones
 whose installers still ask for it.
 
 The app's native libraries are built for devices with 16 KB pages, which
-Android 15 and later may have: Go and native modules' C link for them, and
+Android 15 and later may have: Go and native modules' C and Rust link for them, and
 the APK stores them on 16 KB boundaries. The build checks the APK as
 Android does, and names any library of its 64-bit ABIs that is not, such
 as one a plugin's dependency ships: on those devices the app would run in

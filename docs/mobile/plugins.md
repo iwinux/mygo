@@ -41,10 +41,11 @@ if it imports it, with its usage descriptions and permissions added to the app:
 ## Writing a plugin
 
 Native code for phones is best a [native module](../native-modules.md): a Go
-interface, implemented in Swift on iOS and in Kotlin on Android, which Go
-calls as any Go value, with its types, errors, streams and callbacks, and
-which `mygo dev` and `mygo build` build with the app from its sources. The
-same module can be Swift on macOS, and Rust or Zig on other desktops:
+interface, implemented in Swift on iOS and in Kotlin on Android (or Rust
+on Android when it has no Kotlin), which Go calls as any Go value, with
+its types, errors, streams and callbacks, and which `mygo dev` and
+`mygo build` build with the app from its sources. The same module can be
+Swift on macOS, and Rust or Zig on other desktops:
 
 ```sh
 mygo native new -lang swift,kotlin torch

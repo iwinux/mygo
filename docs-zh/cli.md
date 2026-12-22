@@ -173,7 +173,7 @@ mygo i18n check [-generated] [dir]
 mygo native build [flags] [dir]
 ```
 
-构建 `dir` 中的[原生模块](native-modules.md)，每个模块用各平台对应的语言构建：模块有 Swift 实现时，在 macOS 上用 Swift，否则用 Rust，再不行用 Zig。也构建 `dir` 中的包在各自 `mygo-plugin.json` 中命名的库，用 swift、cargo 或 zig 从源代码为每个平台构建。要发布的文件写到该模块的 `.mygo/native/release`，以文件的 SHA-256 命名；它们的名称、URL 和 SHA-256 写入 `mygo-plugin.json`。Swift 在 Mac 上以通用架构构建，打包成 `.tar.gz`，内含它引入的框架（`darwin-universal`），这需要 Xcode：只有 Command Line Tools 时，用 `-target host` 只构建本机的架构。无法在这里构建的平台（在非 Mac 机器上构建 Rust 和 Swift 的 macOS 库）列在末尾，并保持原样。标志放在目录之前。`mygo dev` 和 `mygo build` 会自行构建应用自己的各个包中的模块和库；这个命令则把某个包的模块和库发布给其他人的应用，以及没有这些语言工具的机器。
+构建 `dir` 中的[原生模块](native-modules.md)，每个模块用各平台对应的语言构建：模块有 Swift 实现时，在 macOS 上用 Swift，否则用 Rust，再不行用 Zig；在 Android 上有 Kotlin 实现时用 Kotlin，否则用 Rust。也构建 `dir` 中的包在各自 `mygo-plugin.json` 中命名的库，用 swift、cargo 或 zig 从源代码为每个平台构建。要发布的文件写到该模块的 `.mygo/native/release`，以文件的 SHA-256 命名；它们的名称、URL 和 SHA-256 写入 `mygo-plugin.json`。Swift 在 Mac 上以通用架构构建，打包成 `.tar.gz`，内含它引入的框架（`darwin-universal`），这需要 Xcode：只有 Command Line Tools 时，用 `-target host` 只构建本机的架构。无法在这里构建的平台（在非 Mac 机器上构建 Rust 和 Swift 的 macOS 库）列在末尾，并保持原样。标志放在目录之前。`mygo dev` 和 `mygo build` 会自行构建应用自己的各个包中的模块和库；这个命令则把某个包的模块和库发布给其他人的应用，以及没有这些语言工具的机器。
 
 | 标志 | |
 |---|---|
