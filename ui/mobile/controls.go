@@ -6,6 +6,21 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// touchHitSlop widens a control's hit area by x and y DIPs each side on a
+// touch screen, leaving its box as it is.
+func touchHitSlop(c *ui.Context, x, y float32) style.Attr {
+	slop := func(v float32) func() float32 {
+		return func() float32 {
+			p := c.Preferences()
+			if p.Pointer == ui.PointerCoarse || p.AnyPointer == ui.PointerCoarse || p.NoHover || p.NoAnyHover {
+				return v
+			}
+			return 0
+		}
+	}
+	return style.Of(style.HitSlopX(slop(x)), style.HitSlopY(slop(y)))
+}
+
 // Switch shows a switch of the system's size and color, turning on: a
 // UISwitch on Cupertino, green when on, and Material's, whose knob grows
 // as it turns on, on Material: on at the end, the left right to left. A
@@ -26,7 +41,7 @@ func Switch(on *ui.Signal[bool], label string) ui.Element {
 		}
 		return style.Of(style.Width(w), style.Height(h), style.Radius(h/2), style.Background(bg), style.NoShrink(true),
 			ui.Animate(settleTransition()))
-	})).Role(ui.RoleSwitch).Label(label).Checked(on).Focusable().OnClick(func() {
+	}), touchHitSlop(c, 0, 10)).Role(ui.RoleSwitch).Label(label).Checked(on).Focusable().OnClick(func() {
 		on.Set(!on.Peek())
 		mygo.Haptics.Light()
 	})

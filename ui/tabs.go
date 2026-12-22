@@ -106,7 +106,13 @@ func TabPanels(selected Reader[int], panels ...func()) Element {
 func Segmented(selected *Signal[int], labels ...string) *ChoiceElement {
 	c := cur()
 	l := choiceLooksOf()
-	return choices(c, selected, labels, l.segmented, l.segment, RoleRadioGroup, RoleRadio)
+	ch := choices(c, selected, labels, l.segmented, l.segment, RoleRadioGroup, RoleRadio)
+	for _, s := range ch.items {
+		// A segment keeps its look, growing only wide enough to give each
+		// adjacent segment its 48 DIPs across, with a hit slop up and down.
+		s.Style(touchMinWidth(c, 48), touchHitSlop(c, 0, 13))
+	}
+	return ch
 }
 
 // FillEqually makes a Segmented as wide as its parent's content, and
