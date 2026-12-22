@@ -1,6 +1,6 @@
 ---
 name: mygo-native-modules
-description: Write and change native modules of MyGo apps, Go interfaces implemented in Swift (macOS and iOS frameworks, packages and views), Kotlin (Android's SDK, libraries and views), Rust or Zig (crates and C libraries, every desktop). Use when a MyGo app needs an API Go lacks, or when a package has a file ending in _native.go or a swift/, kotlin/, rust/ or zig/ directory beside it.
+description: Write and change native modules of MyGo apps, Go interfaces implemented in Swift (macOS and iOS frameworks, packages and views), Kotlin (Android's SDK, libraries and views), Rust or Zig (crates and C libraries, every desktop, and Rust on Android). Use when a MyGo app needs an API Go lacks, or when a package has a file ending in _native.go or a swift/, kotlin/, rust/ or zig/ directory beside it.
 ---
 
 # MyGo native modules
@@ -16,16 +16,17 @@ loop.
 
 ```sh
 mygo native new <name>                  # modules/<name>: the Go interface, swift/ in Swift
-mygo native new -lang rust,zig <name>   # or in Rust and Zig, for every desktop
+mygo native new -lang rust,zig <name>   # or in Rust and Zig, for every desktop (and Rust on Android)
 mygo native new -lang swift,kotlin <name>  # or for phones: Swift on iOS, Kotlin on Android
 mygo native add rust [dir]              # implement an existing module in another language
 ```
 
 Pick Swift for what macOS and iOS offer only in Swift (their frameworks
 and views), Kotlin for Android's, and Rust or Zig for a crate or a C
-library on every desktop. A module may have several: iOS uses Swift when
-`Package.swift` names `.iOS`, Android Kotlin, macOS Swift when it names
-`.macOS` (or no platform), other platforms Rust, then Zig. Phones build
+library on every desktop, Rust alone for Android too. A module may have
+several: iOS uses Swift when `Package.swift` names `.iOS`, Android Kotlin
+when it has `kotlin/`, else Rust, macOS Swift when it names `.macOS` (or
+no platform), other platforms Rust, then Zig (not Android). Phones build
 modules with the app (`mygo dev -platform ios|android`), and `go test`
 does not run there.
 
