@@ -288,6 +288,7 @@ func (t theme) Preferences() platform.Preferences {
 	t.b.call(&wire.Theme{}, &r)
 	return platform.Preferences{Accent: colorOf(r.Accent), ReduceMotion: r.ReduceMotion,
 		ReduceTransparency: r.ReduceTransparency, HighContrast: r.IncreaseContrast, TextScale: r.TextScale,
+		Pointer: platform.PointerCoarse, AnyPointer: platform.PointerCoarse, NoHover: true, NoAnyHover: true,
 		Touch: platform.TouchConfig{Slop: r.TouchSlop, PagingSlop: r.PagingTouchSlop, LongPress: int(r.LongPressTimeout),
 			MinFling: r.MinimumFling, MaxFling: r.MaximumFling}}
 }

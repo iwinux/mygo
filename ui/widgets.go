@@ -40,6 +40,63 @@ var (
 	}}
 )
 
+// coarsePointer reports whether the window's pointer is a finger's, as on
+// a phone or a touch screen, whose targets want 48 DIPs. A window with a
+// mouse keeps desktop targets, even where the touch code is linked, as in
+// browsers.
+func coarsePointer(c *Context) bool {
+	p := c.Preferences()
+	return p.Pointer == PointerCoarse || p.AnyPointer == PointerCoarse || p.NoHover || p.NoAnyHover
+}
+
+// touchTarget gives a control's box at least w by h DIPs on a touch
+// screen, where a finger wants 48, leaving it as it is elsewhere. A
+// zero dimension is not set.
+func touchTarget(c *Context, w, h float32) style.Attr {
+	return style.Dynamic(func() style.Attr {
+		if !coarsePointer(c) {
+			return style.Attr{}
+		}
+		var a style.Attr
+		if w > 0 {
+			a = style.Of(a, style.MinWidth(w))
+		}
+		if h > 0 {
+			a = style.Of(a, style.MinHeight(h))
+		}
+		return a
+	})
+}
+
+// touchMinWidth gives a control at least w DIPs of width on a touch
+// screen, leaving it as it is elsewhere.
+func touchMinWidth(c *Context, w float32) style.Attr {
+	return style.Dynamic(func() style.Attr {
+		if !coarsePointer(c) {
+			return style.Attr{}
+		}
+		return style.MinWidth(w)
+	})
+}
+
+// touchHitSlop widens a control's hit area by x and y DIPs each side on
+// a touch screen, leaving its box as it is.
+func touchHitSlop(c *Context, x, y float32) style.Attr {
+	return style.Dynamic(func() style.Attr {
+		if !coarsePointer(c) {
+			return style.Attr{}
+		}
+		var a style.Attr
+		if x > 0 {
+			a = style.Of(a, style.HitSlopX(x))
+		}
+		if y > 0 {
+			a = style.Of(a, style.HitSlopY(y))
+		}
+		return a
+	})
+}
+
 // Button returns a button showing label. Set what it does with OnClick.
 func Button[V StringValue](label V) Element {
 	return button(here(), label, buttonStyle.get())
