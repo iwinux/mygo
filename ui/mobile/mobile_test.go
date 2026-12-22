@@ -630,6 +630,48 @@ func TestDrawer(t *testing.T) {
 	}
 }
 
+// A Drawer built before the layout direction turns follows it: at its
+// start on the left or the right right to left, also while it is open.
+func TestDrawerFollowsDirection(t *testing.T) {
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		Drawer(open, DrawerOptions{Width: 200}, func() {
+			ui.Box().Style(style.Width(style.Fill), style.Grow(1)).Label("menu")
+		})
+	}, 400, 600)
+	center := func() float32 {
+		t.Helper()
+		r, ok := tt.Find("menu")
+		if !ok {
+			t.Fatal("no menu shows")
+		}
+		return r.X + r.W/2
+	}
+	open.Set(true)
+	advance(tt, time.Second)
+	if x := center(); x >= 200 {
+		t.Errorf("left to right, the drawer is at the right: its menu is centered at %v", x)
+	}
+	tt.SetDirection(ui.RightToLeft)
+	advance(tt, time.Second)
+	if x := center(); x <= 200 {
+		t.Errorf("right to left, the open drawer stayed at the left: its menu is centered at %v", x)
+	}
+	tt.SetDirection(ui.LeftToRight)
+	advance(tt, time.Second)
+	if x := center(); x >= 200 {
+		t.Errorf("left to right again, the open drawer stayed at the right: its menu is centered at %v", x)
+	}
+	open.Set(false)
+	tt.SetDirection(ui.RightToLeft)
+	advance(tt, time.Second)
+	open.Set(true)
+	advance(tt, time.Second)
+	if x := center(); x <= 200 {
+		t.Errorf("right to left, a drawer opened after the turn shows at the left: its menu is centered at %v", x)
+	}
+}
+
 // A sheet gone while it closes leaves no timer set.
 func TestSheetCancelsTimers(t *testing.T) {
 	open := ui.NewSignal(true)

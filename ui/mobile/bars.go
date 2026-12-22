@@ -156,12 +156,11 @@ func Drawer(open *ui.Signal[bool], o DrawerOptions, content func()) {
 		width = 300
 	}
 	// The side it slides in from, physical: the start is the right right
-	// to left.
-	right := o.End != (c.Direction() == ui.RightToLeft)
-	sign := float32(-1)
-	if right {
-		sign = 1
-	}
+	// to left, followed as the direction turns. The memo reads the
+	// Context where the drawer was made, as its parent moves on as
+	// elements are made.
+	at := *c
+	right := ui.NewMemo(func() bool { return o.End != (at.Direction() == ui.RightToLeft) })
 	in := ui.NewSignal(false)
 	shown := ui.NewSignal(false)
 	d := newDrag(c, style.Horizontal)
@@ -194,28 +193,31 @@ func Drawer(open *ui.Signal[bool], o DrawerOptions, content func()) {
 					style.Background(scrim(frac)), ui.Animate(d.transition()))
 			})).Modal().OverlayShortcut(0, ui.KeyEscape, func() { open.Set(false) }).OnClick(func() { open.Set(false) })
 			back.Children(func() {
-				st := style.Of(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Width(width), style.Background(style.Palette.Background),
-					style.Shadow(style.BoxShadow{Blur: 16, Color: style.RGBA(0, 0, 0, 0.2)}))
-				if right {
-					st = style.Of(st, style.Right(0))
-				} else {
-					st = style.Of(st, style.Left(0))
-				}
 				safe := c.SafeArea()
 				panel := ui.Column().Style(style.Dynamic(func() style.Attr {
-					s := st
+					s := style.Of(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Width(width), style.Background(style.Palette.Background),
+						style.Shadow(style.BoxShadow{Blur: 16, Color: style.RGBA(0, 0, 0, 0.2)}))
+					rightNow := right.Get()
+					if rightNow {
+						s = style.Of(s, style.Right(0))
+					} else {
+						s = style.Of(s, style.Left(0))
+					}
 					area := safe.Get()
 					s = style.Of(s, style.Padding(area.Top, 0, area.Bottom, 0))
 					x := d.at.Get()
 					if !in.Get() {
-						x = sign * width
+						x = -width
+						if rightNow {
+							x = width
+						}
 					}
 					s = style.Of(s, style.X(x), style.Scale(1), ui.Animate(d.transition()))
 					return s
 				})).Role(ui.RoleDialog).OnClick(func() {})
 				d.on(panel)
 				d.bounds = func() (float32, float32) {
-					if right {
+					if right.Peek() {
 						return 0, width
 					}
 					return -width, 0
@@ -232,7 +234,7 @@ func Drawer(open *ui.Signal[bool], o DrawerOptions, content func()) {
 					ui.Box().Style(style.Dynamic(func() style.Attr {
 						st := style.Of(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Width(width/2+c.Size().Get().Width),
 							style.Background(style.Palette.Background))
-						if right {
+						if right.Get() {
 							return style.Of(st, style.Left(style.Percent(50)))
 						}
 						return style.Of(st, style.Right(style.Percent(50)))
