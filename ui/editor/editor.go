@@ -832,9 +832,6 @@ func (ed *editor) rowTop(line int) float64 { return ed.view.heights.geometry(lin
 func (ed *editor) caretOffset(s sel) int {
 	if (ed.o.cursorShape == CursorBlock || ed.o.cursorShape == CursorUnderline) && s.head > s.anchor {
 		head, _ := ed.view.passHidden(s.head, false)
-		if head <= s.anchor {
-			return s.anchor
-		}
 		at := graphemeLeft(ed.view.text, head)
 		at = ed.overReplacements(head, at)
 		return max(s.anchor, at)
