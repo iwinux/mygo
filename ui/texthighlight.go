@@ -39,6 +39,10 @@ type TextHighlight struct {
 	// Color marks the matches, and CurrentColor the current one: a light
 	// yellow and an orange by default, as the code editor's.
 	Color, CurrentColor style.Color
+	// Descend also searches the texts inside focusable or clickable
+	// containers, such as a list's rows and a table's cells, while still
+	// skipping controls' own labels.
+	Descend bool
 
 	count *Signal[int]
 }
@@ -236,7 +240,7 @@ func (hl *highlighter) find() bool {
 		hl.low = nil
 		return len(was) > 0
 	}
-	hl.texts = e.textsIn(hl.root, hl.root, hl.texts[:0])
+	hl.texts = e.textsIn(hl.root, hl.root, hl.h.Descend, hl.texts[:0])
 	low := hl.spare
 	if low == nil {
 		low = map[nodeID]lowText{}
@@ -257,8 +261,10 @@ func (hl *highlighter) find() bool {
 
 // textsIn appends the texts shown in id, or id if it is one, in the order
 // they were built: not those hidden, inert, Unselectable, of text inputs
-// or of the controls inside root.
-func (e *engine) textsIn(id, root nodeID, out []nodeID) []nodeID {
+// or of the controls inside root. With descend, focusable or clickable
+// containers that are not controls (such as a list's rows or a table's
+// cells) are searched too.
+func (e *engine) textsIn(id, root nodeID, descend bool, out []nodeID) []nodeID {
 	n := e.n(id)
 	if n.flags&(flagHidden|flagRemoved|flagExiting|flagTextInput) != 0 {
 		return out
@@ -273,13 +279,37 @@ func (e *engine) textsIn(id, root nodeID, out []nodeID) []nodeID {
 		}
 		return append(out, id)
 	}
-	if n.flags&(flagFocusable|flagClickable) != 0 && id != root {
-		return out // a control's text is the control's
+	if sc := x.scoped(); sc != nil && sc.off {
+		return out
+	}
+	if id != root {
+		if descend {
+			if x != nil && highlightControlRole(x.role) {
+				return out // a control's text is the control's
+			}
+		} else if n.flags&(flagFocusable|flagClickable) != 0 {
+			return out // a control's text is the control's
+		}
 	}
 	for c := n.first; c != 0; c = e.n(c).next {
-		out = e.textsIn(c, root, out)
+		out = e.textsIn(c, root, descend, out)
 	}
 	return out
+}
+
+// highlightControlRole reports whether r is a control's role whose own
+// label is skipped when TextHighlight.Descend searches containers.
+func highlightControlRole(r AccessRole) bool {
+	switch r {
+	case RoleButton, RoleToggleButton, RoleMenuButton, RolePopUpButton,
+		RoleCheckBox, RoleRadio, RoleSwitch,
+		RoleSlider, RoleStepper, RoleColorWell, RoleDisclosure,
+		RoleComboBox, RoleTextField,
+		RoleTab, RoleMenuItem, RoleMenuItemCheckBox, RoleMenuItemRadio,
+		RoleProgress, RoleMeter, RoleSplitter:
+		return true
+	}
+	return false
 }
 
 // appendMatches appends the matches of terms in text id, lowercased as
