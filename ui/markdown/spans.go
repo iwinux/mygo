@@ -116,10 +116,12 @@ type spanBuilder struct {
 	lines bool
 	// base is the size of the paragraph's text, which sub text shrinks.
 	base float32
-	// math makes math within text objects (Options.InlineMath), and
-	// linkIcon the objects at the start of links (Options.LinkIcon).
+	// math makes math within text objects (Options.InlineMath), linkIcon
+	// the objects at the start of links (Options.LinkIcon), and imageAlt
+	// the description shown for images within text (Options.ImageAlt).
 	math     func(tex string, size float32) (InlineObject, bool)
 	linkIcon func(dest string, size float32) (InlineObject, bool)
+	imageAlt func(dest, alt string) string
 	// note is the label of the reference to a footnote being added,
 	// noteStart its byte offset in the source, and noteLink 1 + the index
 	// of its paraLink once made.
@@ -591,6 +593,9 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 			cs := s
 			cs.color = sb.th.Muted
 			alt := parser.PlainText(in[k+1 : n.Next])
+			if sb.imageAlt != nil {
+				alt = sb.imageAlt(n.Dest, alt)
+			}
 			if alt == "" {
 				alt = "image"
 			}
