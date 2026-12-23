@@ -362,7 +362,7 @@ func (ed *editor) paintStandIns(p *ui.Painter, r ui.Rect, f *frame) {
 			if !s.empty() && s.start() <= rep.Start && s.end() >= rep.End {
 				p.Fill(ui.Rect{X: r.X + ed.gutterW, Y: y, W: r.W - ed.gutterW, H: h}, selColor, 0)
 			}
-			if f.caretsOn && s.head == rep.Start {
+			if f.caretsOn && ed.caretOffset(s) == rep.Start {
 				cr := ed.standInCaretRect(rep)
 				cr.X += r.X + ed.textX - ed.scrollX
 				cr.Y = r.Y + float32(float64(cr.Y)-ed.scrollY)

@@ -114,3 +114,83 @@ func TestCodeEditorCaretStopsBlinkingAfterIdle(t *testing.T) {
 	}
 	assertSettled("after CursorNone -> CursorBar", shown)
 }
+
+// Unmounting a focused editor while its caret is blinked off (without a
+// blur firing first, as when a Show hides it) and mounting the same State
+// again with focus shows the caret immediately and resumes blinking.
+func TestCodeEditorRemountWhileBlinkOffShowsCaret(t *testing.T) {
+	st := &State{Buffer: NewBuffer("one\ntwo\n")}
+	shown := ui.NewSignal(true)
+	var el ui.Element
+	tt := newTester(func() {
+		ui.Show(shown, func() {
+			el = View(st).Style(fillStyle)
+		}, func() {
+			ui.Text("read view")
+		})
+	}, 400, 200)
+	el.Focus()
+	tt.Frame()
+	if !st.Focused() {
+		t.Fatal("editor did not take focus")
+	}
+	caretShown := bytes.Clone(tt.Image().Pix)
+
+	// Advance into the blink-off phase and verify the caret hid.
+	tt.Advance(blinkInterval)
+	caretOff := bytes.Clone(tt.Image().Pix)
+	if bytes.Equal(caretOff, caretShown) {
+		t.Fatal("caret did not blink off")
+	}
+
+	// Hide the editor during the blink-off phase (no prior blur).
+	shown.Set(false)
+	tt.Frame()
+	if st.Focused() {
+		t.Error("unmounted editor still reports Focused() == true")
+	}
+
+	// Remount the same State and focus it again (as switching read -> edit).
+	shown.Set(true)
+	tt.Frame()
+	el.Focus()
+	tt.Frame()
+	if !st.Focused() {
+		t.Fatal("remounted editor did not take focus")
+	}
+	if !bytes.Equal(tt.Image().Pix, caretShown) {
+		t.Error("caret stayed invisible after remount during blink-off phase")
+	}
+	// Blinking resumed too.
+	tt.Advance(blinkInterval)
+	if bytes.Equal(tt.Image().Pix, caretShown) {
+		t.Error("caret did not resume blinking after remount")
+	}
+
+	// Unmounting during blink-on phase and remounting with focus also
+	// resumes blinking (rather than freezing solid).
+	tt.Advance(blinkInterval) // back to blink-on
+	if !bytes.Equal(tt.Image().Pix, caretShown) {
+		t.Fatal("caret did not blink back on")
+	}
+	shown.Set(false)
+	tt.Frame()
+	shown.Set(true)
+	tt.Frame()
+	// Without focusing, the remounted editor is unfocused and shows no bar caret.
+	if st.Focused() {
+		t.Fatal("remounted editor without Focus() reported Focused() == true")
+	}
+	if bytes.Equal(tt.Image().Pix, caretShown) {
+		t.Fatal("unfocused remounted editor painted a bar caret")
+	}
+	el.Focus()
+	tt.Frame()
+	if !bytes.Equal(tt.Image().Pix, caretShown) {
+		t.Fatal("caret did not show after remount from blink-on phase")
+	}
+	tt.Advance(blinkInterval)
+	if bytes.Equal(tt.Image().Pix, caretShown) {
+		t.Fatal("caret did not blink after remount from blink-on phase")
+	}
+}
