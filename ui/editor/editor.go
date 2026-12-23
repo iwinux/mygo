@@ -677,6 +677,7 @@ func (ed *editor) sync() {
 // inserted at it, and a selection keeping what it holds, the text
 // inserted at its edges left out, as Zed's anchors.
 func mapSel(s sel, cs []change) sel {
+	s.goalCol = 0
 	if s.empty() {
 		s.anchor = mapOffset(s.anchor, cs, biasRight)
 		s.head = s.anchor
@@ -723,6 +724,9 @@ func (ed *editor) resetForBuffer() {
 
 // setSels sets the selections, noting the old ones for Undo Selection.
 func (ed *editor) setSels(sels []sel, reveal reveal) {
+	for i := range sels {
+		sels[i].goalCol = 0
+	}
 	if ed.snippet != nil && !ed.snippet.contains(sels) {
 		ed.snippet = nil
 	}
