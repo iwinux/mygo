@@ -120,6 +120,17 @@ type Options struct {
 	// views to show; until it has, they show its description. Without
 	// it, images show as their descriptions. FileImages loads files.
 	LoadImage func(url string) (ui.ImageSource, error)
+	// Image, when set, decorates each loaded block image (a paragraph of
+	// images alone, or an image on a line of its own within a paragraph)
+	// after the view has given its element its default Fit, MaxWidth,
+	// Radius, AspectRatio, Label and Tooltip: an app can size it, change
+	// its label or tooltip, or give it a context menu.
+	Image func(v *ImageView)
+	// ImageAlt, when set, returns the description shown for an image of
+	// destination dest and Markdown alt text alt: on loaded images'
+	// labels, on placeholders while they load, and as [alt] for images
+	// within text.
+	ImageAlt func(dest, alt string) string
 
 	// CodeBlock, when set, makes code blocks in place of DefaultCodeBlock,
 	// which it can call to wrap it; Code makes the code blocks of the
@@ -1048,7 +1059,7 @@ func (st *viewState) prepareSpan(j int, base spanStyle) *spanBuilder {
 	if st.o.LinkColor != nil {
 		sb.linkColor = st.o.linkColor
 	}
-	sb.math, sb.linkIcon = st.o.InlineMath, st.o.LinkIcon
+	sb.math, sb.linkIcon, sb.imageAlt = st.o.InlineMath, st.o.LinkIcon, st.o.ImageAlt
 	sb.resolve, sb.resolvers = nil, st.o.resolvers()
 	if sb.resolvers != 0 {
 		sb.resolve = st.o.resolveInline

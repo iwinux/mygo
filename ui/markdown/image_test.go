@@ -2,11 +2,14 @@ package markdown
 
 import (
 	"image"
+	"math"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/internal/platform"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -238,5 +241,156 @@ func TestSplitParagraphFollowsEditsInAFinishedView(t *testing.T) {
 		if !slices.Equal(edited.Image().Pix, fresh.Image().Pix) {
 			t.Errorf("after %q → %q, the edited view draws otherwise than a view of %q", e[0], e[1], next)
 		}
+	}
+}
+
+// Options.Image receives each loaded block image's metadata and source
+// offsets, can size it (both capping height and setting an explicit
+// width, narrowed to the view while keeping its aspect ratio), and can
+// attach a context menu; Options.ImageAlt rewrites the description on
+// loaded images, loading placeholders, and inline images while keeping
+// Markdown copy intact.
+func TestImageHookSizesDecoratesAndTransformsAlt(t *testing.T) {
+	tall := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 800, 1600)))
+	wide := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1600, 800)))
+	var seen []struct {
+		dest, alt, title string
+		start, end       int
+	}
+	var picked string
+	cleanAlt := func(_, alt string) string {
+		if before, _, ok := strings.Cut(alt, "|"); ok {
+			return before
+		}
+		return alt
+	}
+	o := &Options{
+		ImageAlt: cleanAlt,
+		Image: func(v *ImageView) {
+			seen = append(seen, struct {
+				dest, alt, title string
+				start, end       int
+			}{v.Dest, v.Alt, v.Title, v.Start, v.End})
+			v.Element.Style(style.Dynamic(func() style.Attr {
+				w, h := v.Size()
+				if w <= 0 || h <= 0 {
+					return style.Attr{}
+				}
+				if strings.HasSuffix(v.Alt, "|300") {
+					return style.Width(300)
+				}
+				const maxH = 400
+				if h > maxH {
+					return style.Width(maxH * w / h)
+				}
+				return style.Attr{}
+			}))
+			alt := v.Alt
+			v.Element.PopoverMenu(func(m *ui.Menu) {
+				m.Item("Resize " + alt).OnClick(func() { picked = alt })
+			})
+		},
+	}
+	o.SetImage("img:tall", tall)
+	o.SetImage("img:wide", wide)
+	const src = "intro\n![Tall|cap](img:tall \"Tall tip\")\n\n![Wide|300](img:wide)\n\n![Pending|300](img:missing)\n\ninline ![Mid|300](img:wide) text\n"
+	tt := ui.NewTester(func() { View(src, o) }, 600, 1200)
+	tt.Frame()
+
+	if len(seen) != 2 {
+		t.Fatalf("Image hook saw %d images, want 2: %+v", len(seen), seen)
+	}
+	for _, s := range seen {
+		got := src[s.start:s.end]
+		if !strings.HasPrefix(got, "![") || !strings.Contains(got, s.dest) {
+			t.Errorf("source slice [%d:%d] = %q does not match dest %q", s.start, s.end, got, s.dest)
+		}
+	}
+	if seen[0].title != "Tall tip" || seen[0].alt != "Tall|cap" {
+		t.Errorf("first image metadata = %+v", seen[0])
+	}
+
+	// Tall 800×1600 capped to height 400 -> 200×400, labeled "Tall" (not "Tall|cap").
+	tallImg, ok := accessNamed(tt, ui.RoleImage, "Tall")
+	if !ok {
+		t.Fatalf("no loaded image labeled Tall: %+v", tt.AccessAll())
+	}
+	if math.Abs(tallImg.Bounds.W-200) > 0.5 || math.Abs(tallImg.Bounds.H-400) > 0.5 {
+		t.Errorf("capped tall image = %.1f×%.1f, want 200×400", tallImg.Bounds.W, tallImg.Bounds.H)
+	}
+
+	// Wide 1600×800 given width 300 -> 300×150, labeled "Wide".
+	wideImg, ok := accessNamed(tt, ui.RoleImage, "Wide")
+	if !ok {
+		t.Fatalf("no loaded image labeled Wide")
+	}
+	if math.Abs(wideImg.Bounds.W-300) > 0.5 || math.Abs(wideImg.Bounds.H-150) > 0.5 {
+		t.Errorf("explicit-width image = %.1f×%.1f, want 300×150", wideImg.Bounds.W, wideImg.Bounds.H)
+	}
+
+	// Unloaded placeholder and inline image both use ImageAlt.
+	if !tt.HasText("Pending") || tt.HasText("Pending|300") {
+		t.Errorf("placeholder text did not use ImageAlt: %q", tt.Texts())
+	}
+	if !tt.HasText("inline [Mid] text") || tt.HasText("Mid|300") {
+		t.Errorf("inline image text did not use ImageAlt: %q", tt.Texts())
+	}
+
+	// Right-clicking the wide image opens the context menu attached by Options.Image.
+	pt := ui.Point{X: float32(wideImg.Bounds.X + wideImg.Bounds.W/2), Y: float32(wideImg.Bounds.Y + wideImg.Bounds.H/2)}
+	tt.RightClickAt(pt)
+	tt.Frame()
+	if err := tt.Click("Resize Wide|300"); err != nil {
+		t.Fatalf("context menu item click failed: %v (texts %q)", err, tt.Texts())
+	}
+	if picked != "Wide|300" {
+		t.Errorf("menu action picked = %q, want Wide|300", picked)
+	}
+
+	// Touch long-press on the image opens the same PopoverMenu.
+	picked = ""
+	tt.FingerDown(pt)
+	tt.Advance(600 * time.Millisecond)
+	tt.FingerUp(pt)
+	tt.Frame()
+	if err := tt.Click("Resize Wide|300"); err != nil {
+		t.Fatalf("long-press context menu item click failed: %v (texts %q)", err, tt.Texts())
+	}
+	if picked != "Wide|300" {
+		t.Errorf("long-press menu action picked = %q, want Wide|300", picked)
+	}
+
+	// Copying inline image text as Markdown keeps the original alt suffix.
+	if r, ok := tt.Find("inline [Mid] text"); ok {
+		tt.ClickAt(ui.Point{X: r.X + 2, Y: r.Y + r.H/2})
+		tt.Command("selectAll")
+		tt.Command("copy")
+		if md, err := tt.ClipboardData().Read(transfer.Markdown); err != nil || !strings.Contains(string(md), "![Mid|300](img:wide)") {
+			t.Errorf("copied Markdown = %q (%v), want original ![Mid|300](img:wide)", md, err)
+		}
+	} else {
+		t.Fatalf("could not find inline image paragraph")
+	}
+
+	// Replacing the image via SetImage updates its size dynamically through v.Size().
+	o.SetImage("img:tall", ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 120, 80))))
+	tt.Frame()
+	if resized, ok := accessNamed(tt, ui.RoleImage, "Tall"); !ok || math.Abs(resized.Bounds.W-120) > 0.5 || math.Abs(resized.Bounds.H-80) > 0.5 {
+		t.Errorf("after SetImage to 120×80, Tall = %+v (%v), want 120×80", resized.Bounds, ok)
+	}
+
+	// Explicit width 300 in a narrower 200-wide view narrows to 200×100.
+	narrow := ui.NewTester(func() { View("![Wide|300](img:wide)\n", o) }, 200, 400)
+	narrow.Frame()
+	nImg, ok := accessNamed(narrow, ui.RoleImage, "Wide")
+	if !ok {
+		t.Fatalf("no Wide image in narrow view")
+	}
+	if math.Abs(nImg.Bounds.W-200) > 0.5 || math.Abs(nImg.Bounds.H-100) > 0.5 {
+		t.Errorf("narrowed image = %.1f×%.1f, want 200×100", nImg.Bounds.W, nImg.Bounds.H)
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked reads: %v", u)
 	}
 }
