@@ -4,6 +4,7 @@ import (
 	"hash/maphash"
 	"math"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -385,6 +386,7 @@ type editor struct {
 	toggledWrap    bool
 	toggledNumbers bool
 	suggestion     string
+	kill           killBuffer
 
 	find     finder
 	goTo     goToLine
@@ -433,6 +435,17 @@ type clipboard struct {
 	sum    uint64 // its hash, with clipSeed
 	pieces []int  // the pieces' lengths
 	lines  []bool // pieces copied as whole lines
+}
+
+// killBuffer holds what CutToLineEnd last deleted, apart from the system
+// clipboard, for consecutive CutToLineEnd calls to append to and Yank to
+// insert.
+type killBuffer struct {
+	text    string
+	pieces  []string
+	chain   bool
+	version uint64
+	sels    []sel
 }
 
 // holds reports whether text is what was copied.
@@ -715,6 +728,7 @@ func (ed *editor) resetForBuffer() {
 	ed.revealed, ed.revealAt = -1, -1
 	ed.goTo.open = false
 	ed.gesture.active = false
+	ed.kill.chain = false
 	ed.brackets = bracketCache{}
 	ed.indentKnown = false
 	ed.scrollY, ed.scrollX, ed.unclampedX, ed.anchorLine, ed.anchorOff = 0, 0, 0, 0, 0
@@ -744,6 +758,7 @@ func (ed *editor) setSels(sels []sel, reveal reveal) {
 		ed.keepScrollX = false
 	}
 	ed.blinkAgain = true
+	ed.kill.chain = false
 	ed.autoclosed = ed.autoclosed[:0]
 	// What select next, add cursor and select larger go on from.
 	ed.wholeWord = false
@@ -812,6 +827,39 @@ func (ed *editor) hiddenLines() []lineSpan {
 
 // rowTop returns the top of line's rows in the content.
 func (ed *editor) rowTop(line int) float64 { return ed.view.heights.geometry(line).rows }
+
+// caretOffset returns the byte offset where s's caret sits: a block or
+// underline caret on a forward non-empty selection covers the grapheme
+// (or replacement) before s.head rather than the character after it.
+func (ed *editor) caretOffset(s sel) int {
+	if (ed.o.cursorShape == CursorBlock || ed.o.cursorShape == CursorUnderline) && s.head > s.anchor {
+		head, _ := ed.view.passHidden(s.head, false)
+		if head <= s.anchor {
+			return s.anchor
+		}
+		at := graphemeLeft(ed.view.text, head)
+		at = ed.overReplacements(head, at)
+		return max(s.anchor, at)
+	}
+	return s.head
+}
+
+// caretsIn narrows ordered selections to those whose caretOffset falls
+// in [a, z]. Because s.start() <= caretOffset(s) <= s.end(), caretOffset
+// is non-decreasing across non-overlapping selections.
+func (ed *editor) caretsIn(a, z int) []sel {
+	sels := ed.sels
+	if len(sels) <= 1 {
+		return sels
+	}
+	if ed.o.cursorShape != CursorBlock && ed.o.cursorShape != CursorUnderline {
+		return selectionHeadsIn(sels, a, z)
+	}
+	i := sort.Search(len(sels), func(i int) bool { return ed.caretOffset(sels[i]) >= a })
+	sels = sels[i:]
+	j := sort.Search(len(sels), func(i int) bool { return ed.caretOffset(sels[i]) > z })
+	return sels[:j]
+}
 
 // caretRect returns the rectangle of the caret at off, in the content,
 // and whether its line shows.
@@ -1102,13 +1150,14 @@ func (ed *editor) doReveal() {
 	ed.reveal, ed.keepScrollX = revealNone, false
 	s := ed.primary()
 	v := &ed.view
-	line := v.text.LineOf(s.head)
+	off := ed.caretOffset(s)
+	line := v.text.LineOf(off)
 	// Unfold the line the caret is on.
 	if v.heights.isHidden(line) {
 		ed.unfoldLine(line)
 		v.heights.setHidden(ed.hiddenLines())
 	}
-	cr, ok := ed.caretRect(s.head)
+	cr, ok := ed.caretRect(off)
 	if !ok {
 		return
 	}

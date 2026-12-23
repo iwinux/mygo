@@ -21,6 +21,9 @@ func (ed *editor) run(cmd Command) bool {
 			return false
 		}
 	}
+	if cmd != CutToLineEnd {
+		ed.kill.chain = false
+	}
 	r := &ed.view.text
 	extra := ed.wordChars()
 	if step, ok := commandSteps[cmd]; ok {
@@ -242,23 +245,9 @@ func (ed *editor) run(cmd Command) bool {
 			return r.LineEnd(r.LineOf(s.head))
 		})
 	case CutToLineEnd:
-		// As Emacs: the rest of the line, or its newline.
-		var cut []string
-		for _, s := range ed.sels {
-			end := r.LineEnd(r.LineOf(s.head))
-			if end == s.head {
-				end = min(r.Len(), end+1)
-			}
-			cut = append(cut, r.Slice(s.head, end))
-		}
-		ed.writeClipboard(strings.Join(cut, "\n"))
-		return ed.deleteMove(func(s sel) int {
-			end := r.LineEnd(r.LineOf(s.head))
-			if end == s.head {
-				return min(r.Len(), end+1)
-			}
-			return end
-		})
+		return ed.cutToLineEnd()
+	case Yank:
+		return ed.yank()
 	case DeleteLine:
 		return ed.deleteLines()
 	case Newline:
@@ -379,7 +368,7 @@ func (ed *editor) run(cmd Command) bool {
 		ed.goTo.show(ed)
 		return true
 	case ScrollCursorCenter:
-		if cr, ok := ed.caretRect(ed.primary().head); ok {
+		if cr, ok := ed.caretRect(ed.caretOffset(ed.primary())); ok {
 			ed.setScroll(float64(cr.Y) - float64(ed.viewH-min(cr.H, ed.viewH))/2)
 		}
 		return true

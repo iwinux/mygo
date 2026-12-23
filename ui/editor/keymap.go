@@ -73,6 +73,7 @@ const (
 	DeleteToLineStart
 	DeleteToLineEnd
 	CutToLineEnd
+	Yank
 	DeleteLine
 	Newline
 	NewlineAbove
@@ -153,7 +154,7 @@ var commandNames = [...]string{
 	"selectAll", "selectLine", "selectNext", "selectPrevious", "selectAllMatches", "addCursorAbove", "addCursorBelow", "selectLarger", "selectSmaller",
 	"undoSelection", "redoSelection", "splitSelectionIntoLines", "cancel",
 	"undo", "redo", "cut", "copy", "paste", "backspace", "delete", "deleteWordLeft", "deleteWordRight", "deleteSubwordLeft", "deleteSubwordRight",
-	"deleteToLineStart", "deleteToLineEnd", "cutToLineEnd", "deleteLine", "newline", "newlineAbove", "newlineBelow", "moveLinesUp", "moveLinesDown",
+	"deleteToLineStart", "deleteToLineEnd", "cutToLineEnd", "yank", "deleteLine", "newline", "newlineAbove", "newlineBelow", "moveLinesUp", "moveLinesDown",
 	"duplicateLinesUp", "duplicateLinesDown", "duplicateSelection", "joinLines", "transpose", "indent", "outdent", "tab", "backtab",
 	"toggleComment", "toggleBlockComment", "sortLines", "sortLinesCaseInsensitive", "reverseLines", "uniqueLines",
 	"uppercase", "lowercase", "titleCase", "snakeCase", "kebabCase", "camelCase", "pascalCase", "trimTrailingWhitespace",
@@ -245,7 +246,7 @@ func macCodeBindings() []Binding {
 		{alt, ui.KeyDelete, 0, 0, DeleteWordRight},
 		{ctrl | alt, ui.KeyBackspace, 0, 0, DeleteSubwordLeft}, {ctrl | alt, ui.KeyDelete, 0, 0, DeleteSubwordRight},
 		{cmd, ui.KeyBackspace, 0, 0, DeleteToLineStart}, {cmd, ui.KeyDelete, 0, 0, DeleteToLineEnd},
-		{ctrl, ui.KeyK, 0, 0, CutToLineEnd},
+		{ctrl, ui.KeyK, 0, 0, CutToLineEnd}, {ctrl, ui.KeyY, 0, 0, Yank},
 		{cmd | sh, ui.KeyK, 0, 0, DeleteLine},
 		{0, ui.KeyEnter, 0, 0, Newline}, {sh, ui.KeyEnter, 0, 0, Newline},
 		{cmd, ui.KeyEnter, 0, 0, NewlineBelow}, {cmd | sh, ui.KeyEnter, 0, 0, NewlineAbove},

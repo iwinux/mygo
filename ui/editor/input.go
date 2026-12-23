@@ -24,6 +24,10 @@ func (ed *editor) input(ev InputEvent) bool {
 	// A key of no name, as the modifier the second key is held with, is not it.
 	chord := ed.chord != nil && ev.Kind == InputKeyDown && ev.Key != ui.KeyUnknown
 	if !chord && ed.offer(ev) {
+		if ev.Kind == InputText || ev.Kind == InputCommand || ev.Kind == InputPointerDown ||
+			(ev.Kind == InputKeyDown && ev.Key != ui.KeyUnknown) {
+			ed.kill.chain = false
+		}
 		return true
 	}
 	return ed.retry(func() bool { return ed.dispatch(ev) })
@@ -185,7 +189,7 @@ func (ed *editor) takesInnerKey(k ui.KeyEvent) bool {
 func commandEdits(c Command) bool {
 	switch c {
 	case Undo, Redo, Cut, Paste, Backspace, Delete, DeleteWordLeft, DeleteWordRight,
-		DeleteSubwordLeft, DeleteSubwordRight, DeleteToLineStart, DeleteToLineEnd, CutToLineEnd, DeleteLine,
+		DeleteSubwordLeft, DeleteSubwordRight, DeleteToLineStart, DeleteToLineEnd, CutToLineEnd, Yank, DeleteLine,
 		Newline, NewlineAbove, NewlineBelow, MoveLinesUp, MoveLinesDown, DuplicateLinesUp,
 		DuplicateLinesDown, DuplicateSelection, JoinLines, Transpose, Indent, Outdent, Tab,
 		Backtab, ToggleComment, ToggleBlockComment, SortLines, SortLinesCaseInsensitive, ReverseLines,
@@ -226,6 +230,7 @@ func (ed *editor) regionAt(x, y float32) region {
 }
 
 func (ed *editor) pointerDown(ev InputEvent) bool {
+	ed.kill.chain = false
 	ed.pointer, ed.pointerIn = ui.Point{X: ev.X, Y: ev.Y}, true
 	ed.region = ed.regionAt(ev.X, ev.Y)
 	ed.hover.close()
@@ -833,6 +838,7 @@ func (ed *editor) replaceText(r *ui.TextInputRange, s string) {
 	if ed.o.readOnly {
 		return
 	}
+	ed.kill.chain = false
 	if r == nil && !ed.markedActive {
 		ed.insert(s)
 		return
@@ -858,6 +864,7 @@ func (ed *editor) setMarkedText(r *ui.TextInputRange, s string, selected ui.Text
 	if ed.o.readOnly {
 		return
 	}
+	ed.kill.chain = false
 	ts := ed.targets(r)
 	// Selected counts UTF-16 units of s.
 	sa, sz := utf16ByteOffset(s, selected.Start), utf16ByteOffset(s, selected.End)
