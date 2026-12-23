@@ -64,9 +64,33 @@ func (o *Options) SetImage(url string, src ui.ImageSource) {
 	e.tell(src)
 }
 
+// ImageView is a loaded block image as Options.Image decorates it.
+type ImageView struct {
+	// Element is the image element showing the picture, already given its
+	// default Fit, MaxWidth, Radius, AspectRatio, Label and Tooltip.
+	Element *ui.ImageElement
+	// Dest, Alt and Title are the image's destination, plain alt text
+	// and title from the Markdown source.
+	Dest, Alt, Title string
+	// Start and End are the byte offsets of the image in the view's
+	// source.
+	Start, End int
+
+	shown func() ui.ImageSource
+}
+
+// Source returns the image source currently shown: read in a binding
+// (as style.Dynamic), it follows Options.SetImage.
+func (v *ImageView) Source() ui.ImageSource { return v.shown() }
+
+// Size returns the natural size of the image currently shown, in DIPs
+// (0, 0 when not known): read in a binding, it follows Options.SetImage.
+func (v *ImageView) Size() (w, h float32) { return imageSize(v.shown()) }
+
 // imageRef is an image of a paragraph of images.
 type imageRef struct {
 	dest, alt, title string
+	start, end       int
 	pending          bool
 }
 
@@ -96,7 +120,14 @@ func FileImages(dir string) func(url string) (ui.ImageSource, error) {
 // imageOf returns the image that inline k of in is.
 func imageOf(in []parser.Inline, k int) imageRef {
 	n := &in[k]
-	return imageRef{dest: n.Dest, alt: parser.PlainText(in[k+1 : n.Next]), title: n.Title, pending: n.Pending}
+	return imageRef{
+		dest:    n.Dest,
+		alt:     parser.PlainText(in[k+1 : n.Next]),
+		title:   n.Title,
+		start:   n.Start,
+		end:     n.End,
+		pending: n.Pending,
+	}
 }
 
 // syncImages makes the images of a paragraph of images alone follow it.
@@ -170,6 +201,15 @@ func (st *viewState) image(c *ui.Context, url string) ui.Reader[ui.ImageSource] 
 	return out
 }
 
+// imageAlt returns the description shown for an image, through
+// Options.ImageAlt when set.
+func (st *viewState) imageAlt(dest, alt string) string {
+	if st.o.ImageAlt != nil {
+		return st.o.ImageAlt(dest, alt)
+	}
+	return alt
+}
+
 // images makes a paragraph of images alone, or the images on lines of
 // their own within a paragraph: each as large as it is, at most as wide
 // as the view, its description showing until it loads.
@@ -182,6 +222,7 @@ func (st *viewState) images(c *ui.Context, r *blockRow, imgs *ui.Signal[[]imageR
 			if !ref.pending {
 				src = st.image(c, ref.dest)
 			}
+			displayAlt := st.imageAlt(ref.dest, ref.alt)
 			ui.Show(func() bool { return src != nil && src.Get() != nil }, func() {
 				// It follows the image SetImage gives in its place.
 				shown := func() ui.ImageSource {
@@ -198,17 +239,28 @@ func (st *viewState) images(c *ui.Context, r *blockRow, imgs *ui.Signal[[]imageR
 						return style.Of(style.Height(style.Auto), style.AspectRatio(w/h))
 					}
 					return style.Of()
-				})).Label(ref.alt)
+				})).Label(displayAlt)
 				if ref.title != "" {
 					img.Tooltip(ref.title)
 				}
+				if st.o.Image != nil {
+					st.o.Image(&ImageView{
+						Element: img,
+						Dest:    ref.dest,
+						Alt:     ref.alt,
+						Title:   ref.title,
+						Start:   ref.start,
+						End:     ref.end,
+						shown:   shown,
+					})
+				}
 			}, func() {
-				text := ref.alt
+				text := displayAlt
 				if text == "" {
 					text = label
 				}
 				ui.Row().Style(style.Padding(th.em(0.5), th.em(0.75)), style.Radius(th.em(0.3)), style.Background(th.CodeBackground)).
-					Role(ui.RoleImage).Label(ref.alt).Children(func() {
+					Role(ui.RoleImage).Label(displayAlt).Children(func() {
 					st.noteImage(ui.Text(text).Style(style.TextColor(th.Muted), style.FontSize(th.em(0.875))), r, ref)
 				})
 			})
