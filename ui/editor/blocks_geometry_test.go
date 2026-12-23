@@ -282,7 +282,7 @@ func TestBlocksStandInAddCursorGoal(t *testing.T) {
 			}
 			sels := ct.st.Selections()
 			if len(sels) != 2 || ed.primary().head != want || ed.primary().goalCol != 1 {
-				t.Fatalf("command %v, scroll %v: selections %+v, primary %+v, want new caret %d with column goal 0", cmd, scroll, sels, ed.primary(), want)
+				t.Fatalf("command %v, scroll %v: selections %+v, primary %+v, want new caret %d with goalCol 1 (column 0)", cmd, scroll, sels, ed.primary(), want)
 			}
 		}
 	}
