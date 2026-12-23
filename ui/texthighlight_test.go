@@ -57,6 +57,7 @@ func TestHighlightText(t *testing.T) {
 				Text(" text")
 			})
 			Text("Unselectable fox").Unselectable()
+			Box().Unselectable().Children(func() { Text("Unselectable box fox") })
 			Show(func() bool { return !hidden.Get() }, func() { Text("Shown fox") })
 			TextInput(NewSignal("an input's fox"))
 			Text(last)
@@ -162,5 +163,77 @@ func TestHighlightTextReveals(t *testing.T) {
 	tt.Advance(16 * time.Millisecond)
 	if r := box(t, tt, "A needle at the top."); r.Y < 0 || r.Y+r.H > 200 {
 		t.Errorf("back to the first match, its text is at %v, out of view", r)
+	}
+}
+
+// TestHighlightTextDescend: with Descend, focusable and clickable
+// containers (a list's rows, a table's cells) are searched in build
+// order while controls' labels (buttons, check boxes, switches, tabs,
+// menu items) are still skipped; without it, those containers are
+// skipped as before.
+func TestHighlightTextDescend(t *testing.T) {
+	build := func(h *TextHighlight) func() {
+		return func() {
+			Column().Style(style.Gap(8)).Children(func() {
+				Text("first fox")
+				Button("button fox")
+				Checkbox(NewSignal(false), "checkbox fox")
+				Switch(NewSignal(false), "switch fox")
+				Box().Focusable().Role(RoleTab).Children(func() { Text("tab fox") })
+				Box().Focusable().Role(RoleMenuItem).Children(func() { Text("menu fox") })
+				List([]string{"list fox"}, func(s string) string { return s }, func(s string, _ ListRow) {
+					Text(s)
+				}).Select(NewSignal("")).Style(style.Width(200))
+				Text("middle fox")
+				Box().Focusable().Role(RoleCell).OnClick(func() {}).Children(func() {
+					Text("cell fox")
+				})
+				Text("last fox")
+			}).HighlightText(h)
+		}
+	}
+
+	// Default (Descend false): skips the list, the focusable cell, and controls.
+	plain := &TextHighlight{
+		Terms:        func() []string { return []string{"fox"} },
+		Color:        markRed,
+		CurrentColor: markBlue,
+	}
+	ttPlain := NewTester(build(plain), 500, 500)
+	ttPlain.Advance(16 * time.Millisecond)
+	ttPlain.Advance(16 * time.Millisecond)
+	if red, blue := markFills(ttPlain); plain.Count() != 3 || len(red) != 3 || len(blue) != 0 {
+		t.Fatalf("without Descend: count %d, %d marks, %d current; want 3", plain.Count(), len(red), len(blue))
+	}
+
+	// With Descend: searches list rows and focusable cells in build order,
+	// while still skipping controls' labels.
+	match := NewSignal(0)
+	desc := &TextHighlight{
+		Terms:        func() []string { return []string{"fox"} },
+		Current:      match.Get,
+		Color:        markRed,
+		CurrentColor: markBlue,
+		Descend:      true,
+	}
+	tt := NewTester(build(desc), 500, 500)
+	tt.Advance(16 * time.Millisecond)
+	tt.Advance(16 * time.Millisecond)
+	order := []string{"first fox", "list fox", "middle fox", "cell fox", "last fox"}
+	if red, blue := markFills(tt); desc.Count() != len(order) || len(red)+len(blue) != len(order) {
+		t.Fatalf("with Descend: count %d, %d marks; want %d", desc.Count(), len(red)+len(blue), len(order))
+	}
+	for i, want := range order {
+		match.Set(i)
+		tt.Advance(16 * time.Millisecond)
+		_, blue := markFills(tt)
+		if len(blue) != 1 {
+			t.Fatalf("match %d (%q): %d current marks, want 1", i, want, len(blue))
+		}
+		tb := box(t, tt, want)
+		m := blue[0]
+		if m.X < tb.X-1 || m.X+m.W > tb.X+tb.W+1 || m.Y < tb.Y-1 || m.Y+m.H > tb.Y+tb.H+1 {
+			t.Errorf("match %d: current mark %v is not inside %q (%v)", i, m, want, tb)
+		}
 	}
 }
