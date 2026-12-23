@@ -81,6 +81,9 @@ func (ed *editor) applyEnds(edits []Edit, ends func(lineEnds) []string, kind edi
 		// made after it before the editor followed.
 		ed.sels = mergeSels(followSels(b, sels, made, madeText, ed.view.version, ed.view.text))
 	}
+	for i := range ed.sels {
+		ed.sels[i].goalCol = 0
+	}
 	b.setSelectionsAfter(ed, slices.Clone(ed.sels))
 	ed.reveal = max(ed.reveal, revealFit)
 	ed.keepScrollX = false

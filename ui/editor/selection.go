@@ -26,11 +26,13 @@ func (s Selection) End() int   { return max(s.Anchor, s.Head) }
 func (s Selection) Empty() bool { return s.Anchor == s.Head }
 
 // sel is a selection with the x the caret keeps going up and down,
+// the rune column (+1, 0 when none) Add Selection Above/Below keeps,
 // and an id ordering selections by when they were made: the newest is
 // the primary one, which input methods and scrolling follow.
 type sel struct {
 	anchor, head int
 	goal         float32 // -1 when none
+	goalCol      int     // rune column + 1 for addCursor; 0 when none
 	id           int
 }
 
@@ -38,7 +40,7 @@ func (s sel) start() int  { return min(s.anchor, s.head) }
 func (s sel) end() int    { return max(s.anchor, s.head) }
 func (s sel) empty() bool { return s.anchor == s.head }
 
-func (s *sel) collapse(at int) { s.anchor, s.head, s.goal = at, at, -1 }
+func (s *sel) collapse(at int) { s.anchor, s.head, s.goal, s.goalCol = at, at, -1, 0 }
 
 // mergeSels sorts selections and merges those that overlap, as Zed's
 // selections collection does: overlapping ones merge, as does a caret

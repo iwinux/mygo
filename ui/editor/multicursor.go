@@ -162,9 +162,10 @@ func isWholeWord(text string, a, b int, extra string) bool {
 	return true
 }
 
-// addCursor adds a caret on the row above (or below) the newest, at the
-// same x, as Zed's add selection above: going back the other way takes
-// the carets added back.
+// addCursor adds a caret on the logical line above (or below) the edge
+// caret's line, at the primary caret's character column (clamped to the
+// target line's end): going back the other way takes the carets added
+// back.
 func (ed *editor) addCursor(dir int) bool {
 	if ed.addDir == -dir && len(ed.addStack) > 0 {
 		id := ed.addStack[len(ed.addStack)-1]
@@ -179,8 +180,9 @@ func (ed *editor) addCursor(dir int) bool {
 	if len(ed.addStack) == 0 {
 		ed.addDir = dir
 	}
+	v := &ed.view
+	r := &v.text
 	p := ed.primary()
-	r := &ed.view.text
 	from := p.head
 	// From the edge of the selections in the direction.
 	for _, s := range ed.sels {
@@ -189,22 +191,48 @@ func (ed *editor) addCursor(dir int) bool {
 		}
 	}
 	line := r.LineOf(from)
-	if dir < 0 && line == 0 || dir > 0 && line >= r.LineCount()-1 {
-		return false
-	}
-	goal := p.goal
-	if goal < 0 {
-		if rep, ok := ed.standIn(r.LineOf(p.head)); ok && p.head == rep.Start {
-			// A stand-in's margin cell stays fixed in the viewport.
-			// Its text-column goal is the start of the source line.
-			goal = 0
-		} else if cr, ok := ed.caretRect(p.head); ok {
-			goal = cr.X
+	// From a block standing in for lines, as from the last of them going
+	// down, and the first going up.
+	if rep, ok := ed.standIn(line); ok {
+		line = r.LineOf(rep.Start)
+		if dir > 0 {
+			line = r.LineOf(rep.End) - 1
 		}
 	}
-	to, _ := ed.verticalMove(from, goal, dir)
+	col := p.goalCol - 1
+	if col < 0 {
+		pLine := r.LineOf(p.head)
+		if _, ok := ed.standIn(pLine); ok {
+			col = 0
+		} else {
+			col = utf8.RuneCountInString(r.Slice(r.LineStart(pLine), p.head))
+		}
+	}
+	target := line + dir
+	to, ok := 0, false
+	for target >= 0 && target < r.LineCount() && v.heights.isHidden(target) {
+		if rep, standIn := ed.standIn(target); standIn {
+			to, ok = rep.Start, true
+			break
+		}
+		target += dir
+	}
+	if !ok {
+		if target < 0 || target >= r.LineCount() {
+			return false
+		}
+		a, z := r.LineRange(target)
+		to = a + byteOfRuneIn(r.Slice(a, z), col)
+		if rep, inside := v.replaced(to); inside {
+			if rep.Start >= a {
+				to = rep.Start
+			} else {
+				to = min(rep.End, z)
+			}
+		}
+	}
 	s := ed.newSel(to, to)
-	s.goal = goal
+	s.goalCol = col + 1
 	ed.addStack = append(ed.addStack, s.id)
 	ed.sels = mergeSels(append(slices.Clone(ed.sels), s))
 	ed.reveal, ed.keepScrollX = revealFit, false
