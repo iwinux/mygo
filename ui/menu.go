@@ -51,11 +51,15 @@ type Menu struct {
 	// itemStyle styles the rows of its items over the theme's look
 	// (ItemStyle, PopoverMenuButtonOptions.Item), when itemStyled;
 	// sepStyle its separators (SeparatorStyle,
-	// PopoverMenuButtonOptions.Separator), when sepStyled.
+	// PopoverMenuButtonOptions.Separator), when sepStyled; hiStyle the
+	// row highlighted, over the theme's highlight (HighlightStyle,
+	// PopoverMenuButtonOptions.Highlight), when hiStyled.
 	itemStyle  style.Attr
 	itemStyled bool
 	sepStyle   style.Attr
 	sepStyled  bool
+	hiStyle    style.Attr
+	hiStyled   bool
 	// e and owner are the window and the element the menu opened on, for
 	// EditItems.
 	e     *engine
@@ -97,7 +101,7 @@ func (m *Menu) Separator() { m.add("", platform.MenuItemSeparator) }
 // fills.
 func (m *Menu) Submenu(label string, build func(m *Menu)) *MenuItem {
 	it := m.add(label, platform.MenuItemSubmenu)
-	it.sub = &Menu{e: m.e, owner: m.owner, style: m.style, styled: m.styled, itemStyle: m.itemStyle, itemStyled: m.itemStyled, sepStyle: m.sepStyle, sepStyled: m.sepStyled}
+	it.sub = &Menu{e: m.e, owner: m.owner, style: m.style, styled: m.styled, itemStyle: m.itemStyle, itemStyled: m.itemStyled, sepStyle: m.sepStyle, sepStyled: m.sepStyled, hiStyle: m.hiStyle, hiStyled: m.hiStyled}
 	build(it.sub)
 	return it
 }
@@ -147,6 +151,18 @@ func (m *Menu) separator(st style.Attr) {
 	}
 }
 
+// highlight styles the rows highlighted of m, and of its submenus, with
+// st over the theme's highlight, under the styles they were given.
+func (m *Menu) highlight(st style.Attr) {
+	if m == nil {
+		return
+	}
+	m.hiStyle, m.hiStyled = style.Of(st, m.hiStyle), true
+	for _, it := range m.items {
+		it.sub.highlight(st)
+	}
+}
+
 // Style styles the panel of the menu as drawn in the window, over the
 // theme's look, and those of its submenus made after it: a radius,
 // colors, or the motion it shows and goes with (Animate, Enter and Exit;
@@ -167,6 +183,22 @@ func (m *Menu) Style(attrs ...style.Attr) *Menu {
 //	m.ItemStyle(s.Padding(2, 8), s.Radius(6))
 func (m *Menu) ItemStyle(attrs ...style.Attr) *Menu {
 	m.itemStyle, m.itemStyled = style.Of(m.itemStyle, style.Of(attrs...)), true
+	return m
+}
+
+// HighlightStyle styles the row of the item highlighted in the menu as
+// drawn in the window, over the theme's highlight (the Accent color with
+// AccentText), and those of its submenus made after it: a subtle state
+// layer, as Material 3's menus draw, or other colors. A Danger item and
+// the subtitle, trailing text, shortcut and submenu arrow judge their
+// legibility against the colors it gives the highlight, a translucent
+// one judged over the panel's background (the theme's Background where
+// the panel is translucent too). An unavailable item the keys reach
+// keeps its muted look. The system's menus take no style from it.
+//
+//	m.HighlightStyle(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text))
+func (m *Menu) HighlightStyle(attrs ...style.Attr) *Menu {
+	m.hiStyle, m.hiStyled = style.Of(m.hiStyle, style.Of(attrs...)), true
 	return m
 }
 
@@ -486,6 +518,10 @@ type PopoverMenuButtonOptions struct {
 	// over the theme's look, under the highlight, as Menu.ItemStyle
 	// does: a slimmer row, or other corners. The row keeps its content.
 	Item style.Attr
+	// Highlight styles the row of the item highlighted in the menu and
+	// in its submenus over the theme's highlight, as Menu.HighlightStyle
+	// does: a state layer, or other colors.
+	Highlight style.Attr
 	// Separator styles the line of each separator of the menu and of its
 	// submenus over the theme's look, as Menu.SeparatorStyle does: its
 	// color, or a margin setting it in from the panel's edges.
@@ -799,6 +835,9 @@ func (t *menuTrigger) dress(m *Menu) *Menu {
 	if o.Item != (style.Attr{}) {
 		m.item(o.Item)
 	}
+	if o.Highlight != (style.Attr{}) {
+		m.highlight(o.Highlight)
+	}
 	if o.Separator != (style.Attr{}) {
 		m.separator(o.Separator)
 	}
@@ -862,6 +901,45 @@ func menuSeparatorStyle() style.Attr {
 
 func menuHiStyle() style.Attr {
 	return style.Of(style.Background(style.Palette.MenuHighlight), style.TextColor(style.Palette.MenuHighlightText))
+}
+
+// highlightStyle returns the look of dm's highlighted rows: the theme's
+// highlight, with the menu's HighlightStyle drawn over it.
+func (dm *drawnMenu) highlightStyle() style.Attr {
+	if dm.m.hiStyled {
+		return style.Of(menuHiStyle(), dm.m.hiStyle)
+	}
+	return menuHiStyle()
+}
+
+// highlightColors returns the background and text color dm's highlighted
+// rows show in theme t, and the highlight's text color before the theme
+// resolves it. A translucent highlight is drawn over the panel's
+// background, and its text over the highlight; attributes that change
+// are read now, tracked.
+func (dm *drawnMenu) highlightColors(t *Theme, hi style.Attr) (bg, text, rawText style.Color) {
+	e := dm.c.e
+	var m cstyle
+	e.styles.decodeAll(&m, hi)
+	rawBG, rawText := m.Background, m.TextColor
+	bg, text = t.Resolve(rawBG), t.Resolve(rawText)
+	if bg.A < 255 {
+		panel := menuStyle()
+		if dm.m.styled {
+			panel = style.Of(panel, dm.m.style)
+		}
+		var pm cstyle
+		e.styles.decodeAll(&pm, panel)
+		pbg := t.Resolve(pm.Background)
+		if pbg.A < 255 {
+			pbg = pbg.Over(t.Resolve(style.Palette.Background))
+		}
+		bg = bg.Over(pbg)
+	}
+	if text.A < 255 {
+		text = text.Over(bg)
+	}
+	return bg, text, rawText
 }
 
 // mutedStyle is the look of secondary text, as a menu item's subtitle,
@@ -1041,6 +1119,7 @@ func (dm *drawnMenu) update(m *Menu) {
 	// styles and its width.
 	m.maxWidth, m.maxSet, m.style, m.styled = old.maxWidth, old.maxSet, old.style, old.styled
 	m.itemStyle, m.itemStyled, m.sepStyle, m.sepStyled = old.itemStyle, old.itemStyled, old.sepStyle, old.sepStyled
+	m.hiStyle, m.hiStyled = old.hiStyle, old.hiStyled
 	k := 0
 	if marks, icons := menuRoom(m); marks == dm.marks && icons == dm.icons {
 		for k < len(old.items) && k < len(m.items) && sameMenuItem(old.items[k], m.items[k]) {
@@ -1210,6 +1289,7 @@ func (dm *drawnMenu) rowIn(i int, it *MenuItem) nodeID {
 		x.states |= platform.AccessExpandable
 		expands(row, func() bool { return dm.subAt.Get() == i })
 	}
+	hi := dm.highlightStyle()
 	var own style.Attr
 	switch {
 	case it.disabled:
@@ -1226,10 +1306,13 @@ func (dm *drawnMenu) rowIn(i int, it *MenuItem) nodeID {
 		if sel.Is(i) {
 			// Red where it is legible on the highlight, else the
 			// highlight's text color, as red on the default blue is not.
-			if t := c.Theme(); it.danger && legibleOn(t.Resolve(t.Danger), t.Resolve(style.Palette.MenuHighlight), t.Resolve(style.Palette.MenuHighlightText)) {
-				return style.Of(menuHiStyle(), style.TextColor(style.Palette.Danger))
+			if t := c.Theme(); it.danger {
+				bg, text, _ := dm.highlightColors(t, hi)
+				if legibleOn(t.Resolve(t.Danger), bg, text) {
+					return style.Of(hi, style.TextColor(style.Palette.Danger))
+				}
 			}
-			return menuHiStyle()
+			return hi
 		}
 		return own
 	}))
@@ -1238,8 +1321,11 @@ func (dm *drawnMenu) rowIn(i int, it *MenuItem) nodeID {
 		// keys and the submenu's arrow muted, as they are on the other
 		// rows; on a saturated one TextMuted all but disappears, and
 		// they take the highlight's text.
-		if t := c.Theme(); sel.Is(i) && !it.disabled && !mutedLegibleOn(t.Resolve(t.TextMuted), t.Resolve(style.Palette.MenuHighlight), t.Resolve(style.Palette.MenuHighlightText)) {
-			return style.TextColor(style.Palette.MenuHighlightText)
+		if t := c.Theme(); sel.Is(i) && !it.disabled {
+			bg, text, rawText := dm.highlightColors(t, hi)
+			if !mutedLegibleOn(t.Resolve(t.TextMuted), bg, text) {
+				return style.TextColor(rawText)
+			}
 		}
 		return mutedStyle()
 	}

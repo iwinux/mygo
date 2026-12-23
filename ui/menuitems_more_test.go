@@ -35,6 +35,17 @@ func shownText(t *testing.T, tt *Tester, s string) Rect {
 	return Rect{}
 }
 
+// menuTextColor is the color of the text s in a drawn menu, resolved in
+// its theme.
+func menuTextColor(t *testing.T, tt *Tester, s string) style.Color {
+	t.Helper()
+	id := tt.find(s)
+	if id == 0 {
+		t.Fatalf("no text %q: %q", s, shownTexts(tt))
+	}
+	return tt.e.themeOf(id).Resolve(tt.e.textStyleOf(id).color)
+}
+
 // ink is the color of the pixel of text s that contrasts most with the
 // menu's panel beside it: the color the text is drawn in.
 func ink(t *testing.T, tt *Tester, s string) style.Color {
@@ -59,6 +70,16 @@ func ink(t *testing.T, tt *Tester, s string) style.Color {
 
 func sameRGB(a, b style.Color) bool {
 	return absDiff(a.R, b.R) <= 2 && absDiff(a.G, b.G) <= 2 && absDiff(a.B, b.B) <= 2
+}
+
+// rowBG is the color of the row s, inside its leading padding.
+func rowBG(t *testing.T, tt *Tester, s string) style.Color {
+	t.Helper()
+	r := box(t, tt, s)
+	img := tt.Image()
+	sc := float32(img.Bounds().Dx()) / tt.e.n(tt.e.root).w
+	p := img.RGBAAt(int((r.X+2)*sc), int((r.Y+r.H/2)*sc))
+	return style.RGBA(p.R, p.G, p.B, float32(p.A)/255)
 }
 
 // TestMenuItemDanger: a Danger item is in the theme's Danger color, and
@@ -210,6 +231,74 @@ func TestMenuHighlightOfTheTheme(t *testing.T) {
 	tt.Hover("Delete…")
 	if c := ink(t, tt, "Delete…"); !sameRGB(c, pale.Danger) {
 		t.Errorf("Delete… on a pale highlight in %v, not Danger %v", c, pale.Danger)
+	}
+}
+
+// TestMenuItemHighlightStyle: a drawn menu's HighlightStyle styles the
+// row highlighted over the default highlight and reaches its submenus,
+// and the danger and muted text judge legibility against the colors it
+// gives the row rather than the theme's Accent and AccentText.
+func TestMenuItemHighlightStyle(t *testing.T) {
+	light := LightTheme()
+	for _, tc := range []struct {
+		name          string
+		bg, text      style.Color
+		danger, muted style.Color
+	}{
+		{"pale highlight", style.Hex("#fffbe6"), style.Hex("#1e293b"), light.Danger, light.TextMuted},
+		{"indigo highlight", style.Hex("#312e81"), style.Hex("#fde68a"), style.Hex("#fde68a"), style.Hex("#fde68a")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			theme := LightTheme()
+			tt := NewTester(itemsMenu(&theme, func(m *Menu) {
+				m.HighlightStyle(style.Background(tc.bg), style.TextColor(tc.text))
+				m.Item("Download").Subtitle("Last run").Trailing("12 MB").Shortcut(Cmd, KeyB)
+				m.Item("Delete…").Danger()
+				m.Submenu("More", func(m *Menu) {
+					m.Item("Child").Subtitle("Inside").Trailing("1 MB").Shortcut(Cmd, KeyC)
+				})
+			}), 400, 400)
+			tt.RightClickAt(Point{20, 20})
+			tt.Advance(time.Second)
+			tt.Hover("Download")
+			if got := rowBG(t, tt, "Download"); !sameRGB(got, tc.bg) {
+				t.Errorf("the highlighted row is %v, not %v", got, tc.bg)
+			}
+			if c := ink(t, tt, "Download"); !sameRGB(c, tc.text) {
+				t.Errorf("Download in %v, not the highlight's text %v", c, tc.text)
+			}
+			for _, s := range []string{"Last run", "12 MB", shortcutText(Cmd, KeyB)} {
+				if c := ink(t, tt, s); !sameRGB(c, tc.muted) {
+					t.Errorf("%s in %v, not %v", s, c, tc.muted)
+				}
+			}
+			tt.Hover("Delete…")
+			if c := ink(t, tt, "Delete…"); !sameRGB(c, tc.danger) {
+				t.Errorf("Delete… in %v, not %v", c, tc.danger)
+			}
+			tt.Hover("More")
+			if !tt.HasText("Child") {
+				t.Fatalf("the submenu did not open: %q", shownTexts(tt))
+			}
+			if c := ink(t, tt, "More"); !sameRGB(c, tc.text) {
+				t.Errorf("More in %v, not the highlight's text %v", c, tc.text)
+			}
+			if c := menuTextColor(t, tt, "›"); !sameRGB(c, tc.muted) {
+				t.Errorf("the submenu's arrow in %v, not %v", c, tc.muted)
+			}
+			tt.Hover("Child")
+			if got := rowBG(t, tt, "Child"); !sameRGB(got, tc.bg) {
+				t.Errorf("the submenu's highlighted row is %v, not %v", got, tc.bg)
+			}
+			if c := ink(t, tt, "Child"); !sameRGB(c, tc.text) {
+				t.Errorf("Child in %v, not the highlight's text %v", c, tc.text)
+			}
+			for _, s := range []string{"Inside", "1 MB", shortcutText(Cmd, KeyC)} {
+				if c := ink(t, tt, s); !sameRGB(c, tc.muted) {
+					t.Errorf("the submenu's %s in %v, not %v", s, c, tc.muted)
+				}
+			}
+		})
 	}
 }
 
