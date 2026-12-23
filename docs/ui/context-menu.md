@@ -162,8 +162,8 @@ branch.PopoverMenuButton(func(m *ui.Menu) {
 
 The highlight stays on its item, on the item of its `ID`, or on the
 item now in its place; a menu left with no items closes. The menu keeps
-the look it opened with (`m.Style`, `m.ItemStyle`, `m.SeparatorStyle`,
-`m.MaxWidth`).
+the look it opened with (`m.Style`, `m.ItemStyle`, `m.HighlightStyle`,
+`m.SeparatorStyle`, `m.MaxWidth`).
 
 ### Style
 
@@ -185,6 +185,18 @@ both reach the submenus made after them:
 ```go
 m.ItemStyle(s.Padding(2, 8), s.Radius(6))
 m.SeparatorStyle(s.Margin(4, 8))
+```
+
+`m.HighlightStyle` styles the row of the item highlighted, over the
+theme's highlight (the `Accent` color with `AccentText`), and its
+submenus': a subtle state layer, or other colors. A `Danger` item and
+the muted subtitle, trailing text, shortcut and submenu arrow judge their
+legibility against the colors it gives the highlight, a translucent one
+judged over the panel's background. An unavailable item the keys reach
+keeps its muted look. It reaches the submenus made after it too:
+
+```go
+m.HighlightStyle(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text))
 ```
 
 ### Every menu of a window

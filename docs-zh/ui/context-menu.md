@@ -112,7 +112,7 @@ branch.PopoverMenuButton(func(m *ui.Menu) {
 })
 ```
 
-高亮留在原来的菜单项上、留在同一 `ID` 的菜单项上，或移到现在处于其位置的菜单项上；没有菜单项的菜单会关闭。菜单保持打开时的外观（`m.Style`、`m.ItemStyle`、`m.SeparatorStyle`、`m.MaxWidth`）。
+高亮留在原来的菜单项上、留在同一 `ID` 的菜单项上，或移到现在处于其位置的菜单项上；没有菜单项的菜单会关闭。菜单保持打开时的外观（`m.Style`、`m.ItemStyle`、`m.HighlightStyle`、`m.SeparatorStyle`、`m.MaxWidth`）。
 
 ### 样式
 
@@ -128,6 +128,12 @@ m.Style(s.Radius(12), ui.Animate(&ui.Transition{Animation: ui.Snappy}),
 ```go
 m.ItemStyle(s.Padding(2, 8), s.Radius(6))
 m.SeparatorStyle(s.Margin(4, 8))
+```
+
+`m.HighlightStyle` 在主题的高亮（`Accent` 颜色配 `AccentText`）之上设置高亮的菜单项行（及其子菜单的行）的样式：例如一层淡淡的状态层，或其他颜色。`Danger` 菜单项以及次要的副标题、尾随文本、快捷键和子菜单箭头，都会按它给高亮的颜色判断可读性，半透明的高亮按面板的背景判断。键盘移到的不可用菜单项保持其淡化的外观。它同样作用于在它之后创建的子菜单：
+
+```go
+m.HighlightStyle(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text))
 ```
 
 ### 窗口的每个菜单

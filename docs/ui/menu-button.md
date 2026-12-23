@@ -107,8 +107,10 @@ another opening closes it.
 `Panel` styles the menu's panel, and each submenu's, over the theme's
 look, as `Menu.Style` does, for a menu that wears an app's own surface;
 `Item` styles the row of each item, under the highlight, as
-`Menu.ItemStyle` does; `Separator` styles the line of each separator, as
-`Menu.SeparatorStyle` does. The menu's own styles go over the options':
+`Menu.ItemStyle` does; `Highlight` styles the row highlighted over the
+theme's highlight, as `Menu.HighlightStyle` does; `Separator` styles the
+line of each separator, as `Menu.SeparatorStyle` does. The menu's own
+styles go over the options':
 
 ```go
 moreOpen := ui.NewSignal(false)
