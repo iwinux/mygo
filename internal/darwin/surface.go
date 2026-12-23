@@ -911,7 +911,7 @@ func (s *surface) isFocused() bool {
 }
 
 func (s *surface) activateInputContext() {
-	if !s.isFocused() || !s.imeEnabled() {
+	if !s.isFocused() {
 		return
 	}
 	if ctx := send(s.view, "inputContext"); ctx != 0 {
