@@ -513,7 +513,7 @@ func (ed *editor) pointerMove(ev InputEvent) bool {
 			changed = true
 		}
 	}
-	if off >= 0 && !ed.o.noPointerHover && (ed.o.onHover != nil || len(ed.diags) > 0) && off != h.restOff {
+	if off >= 0 && !ed.o.noPointerHover && (ed.o.onHover != nil || ed.hasHoverableDiag()) && off != h.restOff {
 		h.restOff, h.restAt, h.pending = off, ed.frameNow, true
 		changed = true
 	}
