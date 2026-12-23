@@ -135,6 +135,163 @@ func TestCursorShape(t *testing.T) {
 	}
 }
 
+// A block or underline caret on a forward selection (Head > Anchor)
+// covers the grapheme before Head, as Vim's visual mode does; a backward
+// selection keeps it at Head, and a bar caret stays at Head.
+func TestBlockAndUnderlineCaretSelection(t *testing.T) {
+	ct := newEditorTest(t, "", "|Vim mode.")
+	ct.st.Theme, ct.st.NoActiveLine = redTheme, true
+	// Clear selection fill so only caret pixels are red.
+	th := *redTheme
+	th.Selection = style.RGBA(0, 0, 0, 0)
+	th.InactiveSelection = style.RGBA(0, 0, 0, 0)
+	ct.st.Theme = &th
+	ct.tt.Frame()
+	ed := &ct.st.ed
+	cw, lh := ed.view.charWidth, ed.view.lineHeight
+	red := func(line, col int, y float32) bool {
+		r, g, _ := ct.pixel(ed.textX+(float32(col)+0.6)*cw, float32(line)*lh+y)
+		return r > 200 && g < 230
+	}
+	inBlock := func(line, col int) bool { return red(line, col, 2) }
+
+	// Forward selection of "Vim mode" (0..8): block covers 'e' (col 7), not '.' (col 8).
+	ct.st.CursorShape = CursorBlock
+	ct.st.Select(0, 8)
+	ct.tt.Frame()
+	if !inBlock(0, 7) || inBlock(0, 8) || inBlock(0, 6) {
+		t.Fatal("forward selection block caret did not cover 'e' (col 7) alone")
+	}
+
+	// Moving head forward by one updates the overlay hash and moves block to '.' (col 8).
+	ct.st.Select(0, 9)
+	ct.tt.Frame()
+	if !inBlock(0, 8) || inBlock(0, 7) {
+		t.Fatal("extending forward selection did not move block caret to '.' (col 8)")
+	}
+
+	// Unfocused block outline on forward selection also sits on 'e' (col 7).
+	ct.st.Select(0, 8)
+	ct.tt.SetFocused(false)
+	ct.tt.Frame()
+	if inBlock(0, 7) || !red(0, 7, 0.5) || !red(0, 7, lh-0.5) || red(0, 8, 0.5) {
+		t.Fatal("unfocused forward selection block outline did not sit on 'e' (col 7)")
+	}
+	ct.tt.SetFocused(true)
+
+	// Underline on forward selection underlines 'e' (col 7), not '.' (col 8).
+	ct.st.CursorShape = CursorUnderline
+	ct.st.Select(0, 8)
+	ct.tt.Frame()
+	if !red(0, 7, lh-1) || red(0, 7, 2) || red(0, 8, lh-1) {
+		t.Fatal("forward selection underline caret did not underline 'e' (col 7) alone")
+	}
+
+	// Backward selection (Head < Anchor) keeps block and underline at Head ('V', col 0).
+	ct.st.CursorShape = CursorBlock
+	ct.st.Select(8, 0)
+	ct.tt.Frame()
+	if !inBlock(0, 0) || inBlock(0, 1) || inBlock(0, 7) {
+		t.Fatal("backward selection block caret did not stay on 'V' (col 0)")
+	}
+	ct.st.CursorShape = CursorUnderline
+	ct.tt.Frame()
+	if !red(0, 0, lh-1) || red(0, 1, lh-1) || red(0, 7, lh-1) {
+		t.Fatal("backward selection underline caret did not stay on 'V' (col 0)")
+	}
+
+	// CursorBar keeps caret at Head (offset 8, between 'e' and '.').
+	ct.st.CursorShape = CursorBar
+	ct.st.Select(0, 8)
+	ct.tt.Frame()
+	if got := ed.caretOffset(ed.primary()); got != 8 {
+		t.Fatalf("CursorBar caretOffset = %d, want 8", got)
+	}
+}
+
+// Forward selection with a block caret over a combining grapheme, a soft
+// wrap boundary, and a stand-in block places the caret on the last
+// selected unit.
+func TestBlockCaretForwardSelectionEdgeCases(t *testing.T) {
+	t.Run("combining grapheme", func(t *testing.T) {
+		ct := newEditorTest(t, "", "|ae\u0301.")
+		th := *redTheme
+		th.Selection = style.RGBA(0, 0, 0, 0)
+		ct.st.Theme, ct.st.NoActiveLine, ct.st.CursorShape = &th, true, CursorBlock
+		ct.st.Select(0, len("ae\u0301"))
+		ct.tt.Frame()
+		ed := &ct.st.ed
+		if got := ed.caretOffset(ed.primary()); got != 1 {
+			t.Fatalf("caretOffset = %d, want 1 (start of combining grapheme)", got)
+		}
+		l := ed.view.line(0)
+		x0 := ed.view.xOf(l, &l.rows[0], l.toDisp(1, true))
+		x1 := ed.view.xOf(l, &l.rows[0], l.toDisp(len("ae\u0301"), true))
+		r, g, _ := ct.pixel(ed.textX+(x0+x1)/2, 2)
+		if !(r > 200 && g < 230) {
+			t.Fatal("block caret did not cover combining grapheme before head")
+		}
+		// '.' after head is not covered.
+		xDot := ed.view.xOf(l, &l.rows[0], l.toDisp(len("ae\u0301."), true))
+		r2, g2, _ := ct.pixel(ed.textX+(x1+xDot)/2, 2)
+		if r2 > 200 && g2 < 230 {
+			t.Fatal("block caret spilled onto '.' past head")
+		}
+	})
+
+	t.Run("soft wrap boundary", func(t *testing.T) {
+		ct := newEditorTest(t, "", "0123456789abcdef")
+		th := *redTheme
+		th.Selection = style.RGBA(0, 0, 0, 0)
+		ct.st.Theme, ct.st.NoActiveLine, ct.st.CursorShape = &th, true, CursorBlock
+		ct.st.SoftWrap = true
+		ct.st.WrapColumn = 10
+		ct.tt.Frame()
+		ed := &ct.st.ed
+		l := ed.view.line(0)
+		if len(l.rows) < 2 {
+			t.Fatalf("expected wrapped line, got %d rows", len(l.rows))
+		}
+		wrapOff := l.start + l.fromDisp(l.rows[1].from)
+		// Forward selection ending after the first character on row 1:
+		// block must sit at row 1 col 0, not at the end of row 0.
+		ct.st.Select(0, wrapOff+1)
+		ct.tt.Frame()
+		cw, lh := ed.view.charWidth, ed.view.lineHeight
+		rRow1, gRow1, _ := ct.pixel(ed.textX+0.6*cw, lh+2)
+		if !(rRow1 > 200 && gRow1 < 230) {
+			t.Fatal("block caret did not paint on first character of wrapped row 1")
+		}
+		rRow0End, gRow0End, _ := ct.pixel(ed.textX+l.rows[0].width+0.6*cw, 2)
+		if rRow0End > 200 && gRow0End < 230 {
+			t.Fatal("block caret painted at end of row 0 instead of start of row 1")
+		}
+	})
+
+	t.Run("stand-in block", func(t *testing.T) {
+		ct := newEditorTest(t, "", "top\nhidden\nend")
+		th := *redTheme
+		th.Selection = style.RGBA(0, 0, 0, 0)
+		ct.st.Theme, ct.st.NoActiveLine, ct.st.CursorShape = &th, true, CursorBlock
+		rep := hide(ct.st.Buffer.Offset(Pos{Line: 1}), ct.st.Buffer.Offset(Pos{Line: 2}))
+		ct.st.SetReplacements([]Replacement{rep})
+		ct.st.SetBlocks([]Block{tall(1, false, 40, "Block")})
+		ct.st.Select(0, rep.End)
+		ct.settle()
+		ed := &ct.st.ed
+		if got := ed.caretOffset(ed.primary()); got != rep.Start {
+			t.Fatalf("caretOffset = %d, want stand-in start %d", got, rep.Start)
+		}
+		cr := ed.standInCaretRect(rep)
+		x := ed.r.X + ed.textX - ed.scrollX + cr.X + cr.W/2
+		y := ed.r.Y + cr.Y - float32(ed.scrollY) + cr.H/2
+		r, g, _ := ct.pixel(x, y)
+		if !(r > 200 && g < 230) {
+			t.Fatal("forward selection ending after stand-in did not paint stand-in block caret")
+		}
+	})
+}
+
 // A block caret covers a whole character, with its combining marks.
 func TestBlockCaretCombining(t *testing.T) {
 	ct := newEditorTest(t, "", "|e\u0301x")

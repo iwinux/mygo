@@ -273,13 +273,14 @@ func (ed *editor) paintCarets(p *ui.Painter, r, clip ui.Rect) {
 	}
 	glide := ed.beginCaretGlide(p, clip)
 	v := &ed.view
-	for _, s := range selectionHeadsIn(ed.sels, v.text.LineStart(ed.shown[0]), v.text.LineEnd(ed.shown[1])) {
-		line := v.text.LineOf(s.head)
+	for _, s := range ed.caretsIn(v.text.LineStart(ed.shown[0]), v.text.LineEnd(ed.shown[1])) {
+		off := ed.caretOffset(s)
+		line := v.text.LineOf(off)
 		if line < ed.shown[0] || line > ed.shown[1] {
 			continue
 		}
 		if v.heights.isHidden(line) {
-			if rep, ok := ed.standIn(line); ok && s.head == rep.Start {
+			if rep, ok := ed.standIn(line); ok && off == rep.Start {
 				cr := ed.standInCaretRect(rep)
 				cr.X += r.X + ed.textX - ed.scrollX
 				cr.Y = r.Y + float32(float64(cr.Y)-ed.scrollY)
@@ -288,8 +289,8 @@ func (ed *editor) paintCarets(p *ui.Painter, r, clip ui.Rect) {
 			continue
 		}
 		l := v.line(line)
-		d := l.toDisp(s.head-l.start, true)
-		ri := l.rowOf(d, s.head > s.anchor)
+		d := l.toDisp(off-l.start, true)
+		ri := l.rowOf(d, off == s.head && s.head > s.anchor)
 		row := &l.rows[ri]
 		ox := r.X + ed.textX - ed.scrollX
 		g := v.heights.geometry(line)
@@ -297,7 +298,7 @@ func (ed *editor) paintCarets(p *ui.Painter, r, clip ui.Rect) {
 		x := ox + v.xOf(l, row, d)
 		cr := ui.Rect{X: x - 1, Y: y, W: 2, H: l.rowHeight}
 		if ed.o.cursorShape == CursorBlock || ed.o.cursorShape == CursorUnderline {
-			cr.X, cr.W = x, ed.caretWidth(l, row, s.head, x-ox)
+			cr.X, cr.W = x, ed.caretWidth(l, row, off, x-ox)
 		}
 		if glide != nil {
 			cr = glide.position(s, cr)
@@ -330,7 +331,7 @@ func (ed *editor) prepare(f *frame) {
 		}
 	}
 	p := ed.primary()
-	f.primaryLine = t.LineOf(p.head)
+	f.primaryLine = t.LineOf(ed.caretOffset(p))
 	if !p.empty() && p.end()-p.start() <= 200 && t.LineOf(p.start()) == t.LineOf(p.end()) {
 		if s := t.Slice(p.start(), p.end()); strings.TrimSpace(s) != "" {
 			f.occurrence = s
@@ -342,8 +343,8 @@ func (ed *editor) prepare(f *frame) {
 		}
 	}
 	f.activeLines = map[int]bool{}
-	for _, s := range selectionHeadsIn(ed.sels, a, z) {
-		f.activeLines[t.LineOf(s.head)] = true
+	for _, s := range ed.caretsIn(a, z) {
+		f.activeLines[t.LineOf(ed.caretOffset(s))] = true
 	}
 	f.activeGuide.level = -1
 	if ed.o.indentGuides && len(ed.sels) == 1 {
@@ -1465,7 +1466,7 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect) {
 		// Carets.
 		if !ed.o.noScrollbarCarets && len(ed.sels) <= maxScrollbarCarets {
 			for _, s := range ed.sels {
-				mark(h.top(v.text.LineOf(s.head)), 2, 0, width, ct.Text.Alpha(0.5))
+				mark(h.top(v.text.LineOf(ed.caretOffset(s))), 2, 0, width, ct.Text.Alpha(0.5))
 			}
 		}
 		paintThumb(p, bar, scrollbarState{

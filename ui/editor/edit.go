@@ -154,6 +154,7 @@ func (ed *editor) insert(text string) {
 	if ed.o.readOnly {
 		return
 	}
+	ed.kill.chain = false
 	if ed.o.autoClose && utf8.RuneCountInString(text) == 1 && ed.autoPair(text) {
 		return
 	}
@@ -563,6 +564,116 @@ func (ed *editor) paste(text string, splitLines bool) {
 	})
 }
 
+// cutToLineEnd deletes from each caret to the end of its line (or its
+// trailing newline when already at line end, or the selection when
+// non-empty) into the kill buffer, leaving the system clipboard alone.
+// Consecutive calls with nothing else between them append to the kill
+// buffer, as macOS text views do.
+func (ed *editor) cutToLineEnd() bool {
+	if ed.o.readOnly {
+		return false
+	}
+	r := &ed.view.text
+	endFn := func(s sel) int {
+		end := r.LineEnd(r.LineOf(s.head))
+		if end == s.head {
+			return min(r.Len(), end+1)
+		}
+		return end
+	}
+	edits := make([]Edit, 0, len(ed.sels))
+	for _, s := range ed.sels {
+		if s.empty() {
+			a, z := ed.deletion(s, endFn)
+			edits = append(edits, Edit{Start: a, End: z})
+			continue
+		}
+		edits = append(edits, Edit{Start: s.start(), End: s.end()})
+	}
+	merged := ed.mergeDeletes(edits)
+	pieces := make([]string, 0, len(merged))
+	nonEmpty := false
+	for _, e := range merged {
+		pieces = append(pieces, r.Slice(e.Start, e.End))
+		if e.End > e.Start {
+			nonEmpty = true
+		}
+	}
+	if !nonEmpty {
+		return false
+	}
+	appendKill := ed.kill.chain && ed.kill.version == ed.view.version && sameSels(ed.sels, ed.kill.sels)
+	if !ed.apply(merged, editDeleting, nil) {
+		return false
+	}
+	if appendKill && len(pieces) == len(ed.kill.pieces) {
+		for i, p := range pieces {
+			ed.kill.pieces[i] += p
+		}
+	} else if appendKill && len(pieces) == 1 {
+		ed.kill.pieces = []string{ed.kill.text + pieces[0]}
+	} else {
+		ed.kill.pieces = pieces
+	}
+	ed.kill.text = joinKillPieces(ed.kill.pieces)
+	ed.kill.chain = true
+	ed.kill.version = ed.view.version
+	ed.kill.sels = slices.Clone(ed.sels)
+	return true
+}
+
+// joinKillPieces joins per-caret kill pieces into a single string for
+// single-caret yank and KillBuffer, skipping empty pieces and avoiding a
+// double newline after a piece that already ends in one.
+func joinKillPieces(pieces []string) string {
+	var b strings.Builder
+	wrote := false
+	prevNewline := false
+	for _, p := range pieces {
+		if p == "" {
+			continue
+		}
+		if wrote && !prevNewline {
+			b.WriteByte('\n')
+		}
+		b.WriteString(p)
+		wrote = true
+		prevNewline = strings.HasSuffix(p, "\n")
+	}
+	return b.String()
+}
+
+func sameSels(a, b []sel) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].anchor != b[i].anchor || a[i].head != b[i].head {
+			return false
+		}
+	}
+	return true
+}
+
+// yank inserts the kill buffer at the selections, mirroring how paste
+// splits text across several carets and records its own undo step.
+func (ed *editor) yank() bool {
+	if ed.o.readOnly || ed.kill.text == "" {
+		return false
+	}
+	text := ed.kill.text
+	switch {
+	case len(ed.kill.pieces) == len(ed.sels):
+		return ed.replaceEach(editOther, false, func(i int, _ sel) string { return ed.kill.pieces[i] })
+	case len(ed.sels) > 1:
+		if trimmed := strings.TrimSuffix(lf(text), "\n"); strings.Count(trimmed, "\n")+1 == len(ed.sels) {
+			lines := strings.Split(trimmed, "\n")
+			return ed.replaceEach(editOther, false, func(i int, _ sel) string { return lines[i] })
+		}
+	}
+	return ed.replaceEach(editOther, false, func(int, sel) string { return text })
+}
+
 // deleteMove deletes each selection, or from each caret to where fn
 // takes it.
 func (ed *editor) deleteMove(fn func(sel) int) bool {
@@ -840,7 +951,7 @@ func (ed *editor) naming(step string) (done func()) {
 // commandSteps are the steps of undo the commands that aren't typing make,
 // by the names l10n's undoStep selects.
 var commandSteps = map[Command]string{
-	Cut: "cut", CutToLineEnd: "cut", Paste: "paste",
+	Cut: "cut", CutToLineEnd: "cut", Paste: "paste", Yank: "paste",
 	DeleteLine:  "deleteLines",
 	MoveLinesUp: "moveLines", MoveLinesDown: "moveLines",
 	DuplicateLinesUp: "duplicate", DuplicateLinesDown: "duplicate", DuplicateSelection: "duplicate",
