@@ -337,15 +337,17 @@ func graphemeLeft(r rope.Text, off int) int {
 			}
 			return off
 		}
-		if extends(c) {
+		if extends(c) || c == 0x200d {
 			if p, _ := r.RuneBefore(off); isBreak(p) {
-				return off // a mark starting a line extends no line break
+				return off // a mark or joiner starting a line extends no line break
 			}
 			continue
 		}
 		if p, size := r.RuneBefore(off); p == 0x200d {
-			off -= size
-			continue
+			if prev, _ := r.RuneBefore(off - size); off-size > 0 && !isBreak(prev) {
+				off -= size
+				continue
+			}
 		}
 		if isRegional(c) && regionalBefore(r, off)%2 == 1 {
 			// The second of a flag's regional indicators.
@@ -355,6 +357,23 @@ func graphemeLeft(r rope.Text, off int) int {
 		return off
 	}
 	return 0
+}
+
+// snapGrapheme returns the grapheme boundary at or before off on the
+// line starting at lineStart.
+func snapGrapheme(r rope.Text, lineStart, off int) int {
+	if off <= lineStart {
+		return lineStart
+	}
+	g := max(lineStart, graphemeLeft(r, off))
+	for g < off {
+		next := graphemeRight(r, g)
+		if next > off {
+			return g
+		}
+		g = next
+	}
+	return g
 }
 
 // isRegional reports whether c is a regional indicator, two of which make

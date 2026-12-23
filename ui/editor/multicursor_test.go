@@ -254,3 +254,184 @@ func TestAddCursorFollowsLogicalLinesWithSoftWrap(t *testing.T) {
 		}
 	})
 }
+
+func TestAddCursorSnapsToGraphemeBoundary(t *testing.T) {
+	cases := []struct {
+		name      string
+		text      string
+		startCol  int
+		wantLine1 int // expected rune column on line 1 after snapping
+		wantLine2 int // expected rune column on line 2 (carried goalCol)
+	}{
+		{
+			name:      "combining accent",
+			text:      "abcdef\ncafe\u0301\nabcdef",
+			startCol:  4,
+			wantLine1: 3, // before e\u0301, not between e and \u0301
+			wantLine2: 4,
+		},
+		{
+			name:      "zwj emoji between base and zwj",
+			text:      "abcd\n🧑\u200d🚀x\nabcd",
+			startCol:  1,
+			wantLine1: 0, // before 🧑\u200d🚀
+			wantLine2: 1,
+		},
+		{
+			name:      "zwj emoji between zwj and second emoji",
+			text:      "abcd\n🧑\u200d🚀x\nabcd",
+			startCol:  2,
+			wantLine1: 0, // before 🧑\u200d🚀
+			wantLine2: 2,
+		},
+		{
+			name:      "zwj emoji at trailing boundary stays put",
+			text:      "abcd\n🧑\u200d🚀x\nabcd",
+			startCol:  3,
+			wantLine1: 3, // after 🧑\u200d🚀, before x
+			wantLine2: 3,
+		},
+		{
+			name:      "regional indicator flag",
+			text:      "abcd\n🇯🇵x\nabcd",
+			startCol:  1,
+			wantLine1: 0, // before 🇯🇵, not between 🇯 and 🇵
+			wantLine2: 1,
+		},
+		{
+			name:      "second regional indicator flag",
+			text:      "abcd\n🇺🇸🇯🇵x\nabcd",
+			startCol:  3,
+			wantLine1: 2, // between 🇺🇸 and 🇯🇵, not inside 🇯🇵
+			wantLine2: 3,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ct := newEditorTest(t, "", tc.text)
+			off := ct.st.Buffer.Offset(Pos{Line: 0, Col: tc.startCol})
+			ct.st.Select(off, off)
+			ct.tt.Frame()
+
+			ct.run(AddCursorBelow)
+			if got, want := caretPositions(ct), [][2]int{{0, tc.startCol}, {1, tc.wantLine1}}; !slices.Equal(got, want) {
+				t.Fatalf("after first AddCursorBelow: %v, want %v", got, want)
+			}
+			ct.run(AddCursorBelow)
+			if got, want := caretPositions(ct), [][2]int{{0, tc.startCol}, {1, tc.wantLine1}, {2, tc.wantLine2}}; !slices.Equal(got, want) {
+				t.Fatalf("after second AddCursorBelow: %v, want %v", got, want)
+			}
+
+			// Going upward from line 2 snaps line 1 identically and keeps goalCol for line 0.
+			off2 := ct.st.Buffer.Offset(Pos{Line: 2, Col: tc.startCol})
+			ct.st.Select(off2, off2)
+			ct.tt.Frame()
+			ct.run(AddCursorAbove)
+			ct.run(AddCursorAbove)
+			if got, want := caretPositions(ct), [][2]int{{0, tc.wantLine2}, {1, tc.wantLine1}, {2, tc.startCol}}; !slices.Equal(got, want) {
+				t.Fatalf("after two AddCursorAbove: %v, want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestAddCursorTakeBackSkipsRemovedCarets(t *testing.T) {
+	optionClickCaret := func(t *testing.T, ct *editorTest, line, col int) {
+		t.Helper()
+		off := ct.st.Buffer.Offset(Pos{Line: line, Col: col})
+		r, ok := ct.st.Rect(off)
+		if !ok {
+			t.Fatalf("Rect(%d) not visible", off)
+		}
+		ct.tt.ClickAtWith(ui.Alt, r.X, r.Y+r.H/2)
+		ct.tt.Frame()
+	}
+
+	t.Run("removing newest added caret with Option-click", func(t *testing.T) {
+		ct := newEditorTest(t, "", "abcd\nefgh\nijkl\nmnop")
+		ct.st.Select(2, 2)
+		ct.tt.Frame()
+
+		ct.run(AddCursorBelow)
+		ct.run(AddCursorBelow)
+		if got, want := caretPositions(ct), [][2]int{{0, 2}, {1, 2}, {2, 2}}; !slices.Equal(got, want) {
+			t.Fatalf("after two AddCursorBelow: %v, want %v", got, want)
+		}
+
+		// Option-click the newest caret (line 2) away.
+		optionClickCaret(t, ct, 2, 2)
+		if got, want := caretPositions(ct), [][2]int{{0, 2}, {1, 2}}; !slices.Equal(got, want) {
+			t.Fatalf("after Option-click removal: %v, want %v", got, want)
+		}
+
+		// One AddCursorAbove must take back the newest remaining added caret (line 1).
+		ct.run(AddCursorAbove)
+		if got, want := caretPositions(ct), [][2]int{{0, 2}}; !slices.Equal(got, want) {
+			t.Fatalf("after AddCursorAbove take-back: %v, want %v", got, want)
+		}
+	})
+
+	t.Run("removing an older added caret leaves later take-back clean", func(t *testing.T) {
+		ct := newEditorTest(t, "", "0000\nabcd\nefgh\nijkl")
+		off := ct.st.Buffer.Offset(Pos{Line: 1, Col: 2})
+		ct.st.Select(off, off)
+		ct.tt.Frame()
+
+		ct.run(AddCursorBelow)
+		ct.run(AddCursorBelow)
+		if got, want := caretPositions(ct), [][2]int{{1, 2}, {2, 2}, {3, 2}}; !slices.Equal(got, want) {
+			t.Fatalf("after two AddCursorBelow: %v, want %v", got, want)
+		}
+
+		// Remove the middle caret (line 2), leaving lines 1 and 3.
+		optionClickCaret(t, ct, 2, 2)
+		if got, want := caretPositions(ct), [][2]int{{1, 2}, {3, 2}}; !slices.Equal(got, want) {
+			t.Fatalf("after removing middle caret: %v, want %v", got, want)
+		}
+
+		// First AddCursorAbove takes back line 3.
+		ct.run(AddCursorAbove)
+		if got, want := caretPositions(ct), [][2]int{{1, 2}}; !slices.Equal(got, want) {
+			t.Fatalf("after first AddCursorAbove: %v, want %v", got, want)
+		}
+
+		// Second AddCursorAbove skips the dead line-2 entry and adds line 0.
+		ct.run(AddCursorAbove)
+		if got, want := caretPositions(ct), [][2]int{{0, 2}, {1, 2}}; !slices.Equal(got, want) {
+			t.Fatalf("after second AddCursorAbove: %v, want %v", got, want)
+		}
+	})
+
+	t.Run("caret merged away by an edit is skipped on take-back", func(t *testing.T) {
+		ct := newEditorTest(t, "", "000\naa\n\n\nccc")
+		off := ct.st.Buffer.Offset(Pos{Line: 1, Col: 0})
+		ct.st.Select(off, off)
+		ct.tt.Frame()
+
+		// Add below onto empty lines 2 and 3.
+		ct.run(AddCursorBelow)
+		ct.run(AddCursorBelow)
+		if got, want := caretPositions(ct), [][2]int{{1, 0}, {2, 0}, {3, 0}}; !slices.Equal(got, want) {
+			t.Fatalf("after two AddCursorBelow: %v, want %v", got, want)
+		}
+
+		// Delete merges the line-2 and line-3 carets (keeping the newer id on line 2),
+		// dropping the older added id from sels while it stays on addStack.
+		ct.run(Delete)
+		if got, want := caretPositions(ct), [][2]int{{1, 0}, {2, 0}}; !slices.Equal(got, want) {
+			t.Fatalf("after Delete merge: %v, want %v", got, want)
+		}
+
+		// First AddCursorAbove takes back the surviving added caret; second skips the dead id
+		// and adds a caret on line 0 instead of doing nothing.
+		ct.run(AddCursorAbove)
+		if got, want := caretPositions(ct), [][2]int{{1, 0}}; !slices.Equal(got, want) {
+			t.Fatalf("after first AddCursorAbove: %v, want %v", got, want)
+		}
+		ct.run(AddCursorAbove)
+		if got, want := caretPositions(ct), [][2]int{{0, 0}, {1, 0}}; !slices.Equal(got, want) {
+			t.Fatalf("after second AddCursorAbove: %v, want %v", got, want)
+		}
+	})
+}

@@ -167,12 +167,18 @@ func isWholeWord(text string, a, b int, extra string) bool {
 // target line's end): going back the other way takes the carets added
 // back.
 func (ed *editor) addCursor(dir int) bool {
-	if ed.addDir == -dir && len(ed.addStack) > 0 {
-		id := ed.addStack[len(ed.addStack)-1]
-		ed.addStack = ed.addStack[:len(ed.addStack)-1]
-		sels := slices.DeleteFunc(slices.Clone(ed.sels), func(s sel) bool { return s.id == id })
-		if len(sels) > 0 {
-			ed.sels = mergeSels(sels)
+	if ed.addDir == -dir {
+		for len(ed.addStack) > 0 {
+			id := ed.addStack[len(ed.addStack)-1]
+			ed.addStack = ed.addStack[:len(ed.addStack)-1]
+			if len(ed.sels) <= 1 {
+				continue
+			}
+			i := slices.IndexFunc(ed.sels, func(s sel) bool { return s.id == id })
+			if i < 0 {
+				continue
+			}
+			ed.sels = mergeSels(slices.Delete(slices.Clone(ed.sels), i, i+1))
 			ed.reveal, ed.keepScrollX = revealFit, false
 			return true
 		}
@@ -222,7 +228,7 @@ func (ed *editor) addCursor(dir int) bool {
 			return false
 		}
 		a, z := r.LineRange(target)
-		to = a + byteOfRuneIn(r.Slice(a, z), col)
+		to = snapGrapheme(*r, a, a+byteOfRuneIn(r.Slice(a, z), col))
 		if rep, inside := v.replaced(to); inside {
 			if rep.Start >= a {
 				to = rep.Start
