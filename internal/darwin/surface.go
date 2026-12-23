@@ -179,6 +179,7 @@ type surface struct {
 	// composition and markedSel its selection in it.
 	input      platform.TextInputState
 	blurred    platform.TextInputState
+	inputCtx   id // underlying NSTextInputContext from super.inputContext
 	asciiInput bool
 	// asciiSource is the input source the user had before an ASCII field
 	// took the keyboard, which it puts back as it leaves.
@@ -345,6 +346,8 @@ func (s *surface) relink() {
 
 func (s *surface) destroy() {
 	s.setASCIIInput(false)
+	s.deactivateInputContext()
+	s.inputCtx = 0
 	s.CancelDataDrag()
 	if s.link != 0 {
 		send(s.link, "invalidate")
@@ -893,7 +896,37 @@ func (s *surface) SetCursor(c platform.Cursor) {
 	}
 }
 
+// imeEnabled reports whether the surface exposes an NSTextInputContext to
+// AppKit and system input methods. Returning nil while no text input is
+// focused or while NoInputMethod is set keeps input methods and TSM out of
+// modifier-only flagsChanged events (such as Shift+<key> in modal editors).
+func (s *surface) imeEnabled() bool {
+	in := s.textInput()
+	return in.Active && !in.NoInputMethod
+}
+
+func (s *surface) isFocused() bool {
+	return s.w != nil && !s.w.closed && s.w.win != 0 && s.view != 0 &&
+		sendBool(s.w.win, "isKeyWindow") && send(s.w.win, "firstResponder") == s.view
+}
+
+func (s *surface) activateInputContext() {
+	if !s.isFocused() || !s.imeEnabled() {
+		return
+	}
+	if ctx := send(s.view, "inputContext"); ctx != 0 {
+		send(ctx, "activate")
+	}
+}
+
+func (s *surface) deactivateInputContext() {
+	if s.inputCtx != 0 {
+		send(s.inputCtx, "deactivate")
+	}
+}
+
 func (s *surface) SetTextInput(t platform.TextInputState) {
+	wasIME := s.imeEnabled()
 	if t.Active {
 		s.blurred = platform.TextInputState{}
 	}
@@ -907,11 +940,28 @@ func (s *surface) SetTextInput(t platform.TextInputState) {
 	if s.input.Active && !t.Active && s.marked != "" {
 		s.discardComposition()
 	}
+	ascii := asciiInput(t)
+	if !ascii {
+		// Clear allowedInputSourceLocales before inputContext turns nil and
+		// deactivates, since NSView reuses the same NSTextInputContext.
+		s.setASCIIInput(false)
+	}
 	moved := t.Active != s.input.Active || t.Caret != s.input.Caret
 	s.input = t
-	s.setASCIIInput(asciiInput(t))
-	if t.Active && moved {
-		send(send(s.view, "inputContext"), "invalidateCharacterCoordinates")
+	wantIME := s.imeEnabled()
+	switch {
+	case !wasIME && wantIME:
+		s.activateInputContext()
+	case wasIME && !wantIME:
+		s.deactivateInputContext()
+	}
+	if ascii {
+		s.setASCIIInput(true)
+	}
+	if wantIME && (moved || !wasIME) {
+		if ctx := send(s.view, "inputContext"); ctx != 0 {
+			send(ctx, "invalidateCharacterCoordinates")
+		}
 	}
 }
 
@@ -921,7 +971,7 @@ func asciiInput(t platform.TextInputState) bool {
 }
 
 func (s *surface) setASCIIInput(ascii bool) {
-	if ascii == s.asciiInput || ascii && !sendBool(s.w.win, "isKeyWindow") {
+	if ascii == s.asciiInput || ascii && (s.w == nil || s.w.win == 0 || !sendBool(s.w.win, "isKeyWindow")) {
 		return
 	}
 	s.asciiInput = ascii
@@ -934,7 +984,13 @@ func (s *surface) setASCIIInput(ascii bool) {
 			roman := appKitString("NSAllRomanInputSourcesLocaleIdentifier")
 			locales = send(class("NSArray"), "arrayWithObject:", uintptr(roman))
 		}
-		send(send(s.view, "inputContext"), "setAllowedInputSourceLocales:", uintptr(locales))
+		ctx := send(s.view, "inputContext")
+		if ctx == 0 && !ascii {
+			ctx = s.inputCtx
+		}
+		if ctx != 0 {
+			send(ctx, "setAllowedInputSourceLocales:", uintptr(locales))
+		}
 	})
 	// Allowing every source again leaves the roman one selected.
 	if !ascii && s.asciiSource != 0 {
@@ -956,6 +1012,9 @@ func (w *window) surfaceKeyChanged(key bool) {
 	if key {
 		s.blurred = platform.TextInputState{}
 		s.send(platform.SurfaceEvent{Kind: platform.SurfaceFocus})
+		if !s.imeEnabled() {
+			s.deactivateInputContext()
+		}
 		// A field that took the focus before the window had the
 		// keyboard switches now: the content need not tell it again.
 		s.setASCIIInput(asciiInput(s.input))
@@ -1713,6 +1772,14 @@ func registerSurfaceClass() {
 		}),
 
 		// NSTextInputClient
+		method("inputContext", func(self id, cmd objc.SEL) id {
+			if s := b().surfaceOf(self); s != nil && s.imeEnabled() {
+				ctx := sendSuper(self, "MyGoSurfaceView", cmd)
+				s.inputCtx = ctx
+				return ctx
+			}
+			return 0
+		}),
 		method("hasMarkedText", func(self id, _ objc.SEL) bool {
 			s := b().surfaceOf(self)
 			return s != nil && s.hasMarkedText()
