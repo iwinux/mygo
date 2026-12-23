@@ -276,7 +276,6 @@ func (ed *editor) pointerDown(ev InputEvent) bool {
 			for i, s := range ed.sels {
 				if s.empty() && s.head == off {
 					ed.sels = slices.Delete(slices.Clone(ed.sels), i, i+1)
-					ed.addStack = slices.DeleteFunc(ed.addStack, func(id int) bool { return id == s.id })
 					ed.gesture.active = false
 					return true
 				}
