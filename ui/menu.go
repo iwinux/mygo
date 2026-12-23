@@ -61,9 +61,12 @@ type Menu struct {
 	hiStyle    style.Attr
 	hiStyled   bool
 	// e and owner are the window and the element the menu opened on, for
-	// EditItems.
+	// EditItems. at is the window point where a pointer-opened context menu
+	// was requested, when atSet is true.
 	e     *engine
 	owner nodeID
+	at    Point
+	atSet bool
 }
 
 // MenuItem is an item of a Menu. Its methods set it up and return it, for
@@ -96,6 +99,13 @@ func (m *Menu) Item(label string) *MenuItem { return m.add(label, platform.MenuI
 
 // Separator adds a line between groups of items.
 func (m *Menu) Separator() { m.add("", platform.MenuItemSeparator) }
+
+// Len returns how many items and separators have been added to m so far.
+func (m *Menu) Len() int { return len(m.items) }
+
+// Point returns the window point where a pointer-opened context menu was
+// requested, and false when the menu was opened by keyboard or a menu button.
+func (m *Menu) Point() (Point, bool) { return m.at, m.atSet }
 
 // Submenu adds an item showing label that opens a submenu, which build
 // fills.
@@ -625,7 +635,7 @@ func (el Element) menuTriggerWith(build func(m *Menu), drawn, button bool, open 
 			// built to tell whether it has items, then again as it shows:
 			// an empty one leaves the menu around the text.
 			x.runOf().menu = func(p Point, keys bool) bool {
-				m := &Menu{e: e, owner: id}
+				m := &Menu{e: e, owner: id, at: p, atSet: !keys}
 				Untrack(func() struct{} { t.build(m); return struct{}{} })
 				if len(m.items) == 0 {
 					return false
@@ -724,7 +734,7 @@ func (t *menuTrigger) show(p Point, keys bool) {
 	follow.Run(func() {
 		reactive.NewWatch(func() *Menu {
 			defer el.c.enter()()
-			m := &Menu{e: e, owner: id}
+			m := &Menu{e: e, owner: id, at: p, atSet: !t.button && !keys}
 			t.build(m)
 			return m
 		}, func(next, _ *Menu) {
