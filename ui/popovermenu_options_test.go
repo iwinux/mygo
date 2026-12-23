@@ -425,6 +425,55 @@ func TestPopoverMenuButtonItemUnderMenu(t *testing.T) {
 	}
 }
 
+// TestPopoverMenuButtonHighlight: Highlight styles the highlighted row
+// of a menu button's menu and its submenus, under the menu's own
+// HighlightStyle.
+func TestPopoverMenuButtonHighlight(t *testing.T) {
+	optBG, optText := style.RGB(200, 30, 30), style.RGB(255, 255, 255)
+	menuBG, menuText := style.RGB(20, 40, 120), style.RGB(250, 230, 160)
+	opts := PopoverMenuButtonOptions{Highlight: style.Of(style.Background(optBG), style.TextColor(optText))}
+	tt := NewTester(func() {
+		Column().Style(style.Padding(20), style.Gap(8), style.Align(style.Start)).Children(func() {
+			PopoverMenuButton("Options", func(m *Menu) {
+				m.Item("Open")
+				m.Submenu("More", func(m *Menu) { m.Item("Elsewhere") })
+			}, opts)
+			PopoverMenuButton("Both", func(m *Menu) {
+				m.HighlightStyle(style.Background(menuBG), style.TextColor(menuText))
+				m.Item("Open")
+				m.Submenu("More", func(m *Menu) { m.Item("Elsewhere") })
+			}, opts)
+		})
+	}, 500, 500)
+	check := func(button string, bg, text style.Color) {
+		t.Helper()
+		tt.Click(button)
+		tt.Hover("Open")
+		if got := rowBG(t, tt, "Open"); !sameRGB(got, bg) {
+			t.Errorf("%s: the highlighted row is %v, not %v", button, got, bg)
+		}
+		if c := ink(t, tt, "Open"); !sameRGB(c, text) {
+			t.Errorf("%s: Open in %v, not %v", button, c, text)
+		}
+		tt.Hover("More")
+		if !tt.HasText("Elsewhere") {
+			t.Fatalf("%s: the submenu did not open: %q", button, shownTexts(tt))
+		}
+		tt.Hover("Elsewhere")
+		if got := rowBG(t, tt, "Elsewhere"); !sameRGB(got, bg) {
+			t.Errorf("%s: the submenu's highlighted row is %v, not %v", button, got, bg)
+		}
+		if c := ink(t, tt, "Elsewhere"); !sameRGB(c, text) {
+			t.Errorf("%s: Elsewhere in %v, not %v", button, c, text)
+		}
+		for range 2 {
+			tt.Key(0, KeyEscape)
+		}
+	}
+	check("Options", optBG, optText)
+	check("Both", menuBG, menuText)
+}
+
 // TestMenuSeparatorStyle: Menu.SeparatorStyle and
 // PopoverMenuButtonOptions.Separator style the line of a drawn menu's
 // separators, and of its submenus', over the theme's look.
