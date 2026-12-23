@@ -710,6 +710,7 @@ func (ed *editor) optionsKey() uint64 {
 	h.bool(o.hideScrollbars)
 	h.bool(o.noScrollbar)
 	h.bool(o.noScrollbarCarets)
+	h.bool(o.noScrollbarDiags)
 	bs := ed.barStyle
 	h.f32(bs.TrackWidth)
 	h.f32(bs.ThumbWidth)
@@ -1064,11 +1065,13 @@ func (ed *editor) overlayKey() uint64 {
 			h.int(m.End)
 			h.color(ed.resolveColor(m.Color))
 		}
-		diags := ed.diags[:min(len(ed.diags), 2001)]
-		h.int(len(diags))
-		for _, d := range diags {
-			h.int(d.Start)
-			h.int(int(d.Severity))
+		if !ed.o.noScrollbarDiags {
+			diags := ed.diags[:min(len(ed.diags), 2001)]
+			h.int(len(diags))
+			for _, d := range diags {
+				h.int(d.Start)
+				h.int(int(d.Severity))
+			}
 		}
 	}
 	return h.sum()
@@ -1282,6 +1285,7 @@ func (ed *editor) stopBlink() {
 // menu is the editor's context menu: the editing commands, folding, and
 // the app's items.
 func (ed *editor) menu(m *ui.Menu) {
+	ed.followOptions()
 	tx := ed.texts
 	has := slices.ContainsFunc(ed.sels, func(s sel) bool { return !s.empty() })
 	ro := ed.o.readOnly
@@ -1289,6 +1293,19 @@ func (ed *editor) menu(m *ui.Menu) {
 		return func() {
 			ed.runRetried(cmd)
 			ed.afterInput()
+		}
+	}
+	if ed.o.contextMenuBefore != nil {
+		off := ed.primary().head
+		if p, ok := m.Point(); ok && ed.content.Valid() {
+			if lx, ly, ok := ed.content.WindowToLocal(p.X, p.Y); ok {
+				off = ed.textAt(lx, ly)
+			}
+		}
+		before := m.Len()
+		ed.o.contextMenuBefore(m, off)
+		if m.Len() > before {
+			m.Separator()
 		}
 	}
 	if ed.o.onDefinition != nil {

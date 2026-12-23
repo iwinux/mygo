@@ -136,6 +136,10 @@ type State struct {
 	// scroll bar, keeping its thumb and the marks of changes, matches and
 	// diagnostics.
 	NoScrollbarCarets bool
+	// NoScrollbarDiagnostics draws no marks of diagnostics on the vertical
+	// scroll bar, keeping its thumb and the marks of changes, matches and
+	// carets.
+	NoScrollbarDiagnostics bool
 	// Scrollbar styles the editor's scroll bars, as a theme's
 	// ScrollbarStyle does: their track and thumb colors, the widths of
 	// their bars and thumbs, their corners and shortest thumb. Its zero
@@ -198,6 +202,10 @@ type State struct {
 	// OnGutterClick is called for a click on a line's number, as to set a
 	// breakpoint.
 	OnGutterClick func(line int)
+	// ContextMenuBefore adds items to the editor's context menu, before its
+	// own, for the text at offset (or -1 when the menu opened off the text).
+	// When it adds items, a separator divides them from the editor's own.
+	ContextMenuBefore func(m *ui.Menu, offset int)
 	// ContextMenu adds items to the editor's context menu, after its
 	// own.
 	ContextMenu func(m *ui.Menu)
@@ -383,7 +391,7 @@ func (st *State) options() options {
 		wrap: st.SoftWrap, wrapColumn: st.WrapColumn, wrapIndent: st.WrapIndent, textAlign: st.TextAlign, lineNumbers: st.LineNumbers, whitespace: st.Whitespace,
 		noInvisibles: st.NoInvisibleCharacters, wrapGuides: st.WrapGuides, indentGuides: !st.NoIndentGuides, stickyScroll: !st.NoStickyScroll,
 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
-		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, noScrollbarCarets: st.NoScrollbarCarets, scrollbar: st.Scrollbar, scrollMarks: st.ScrollMarks,
+		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, noScrollbarCarets: st.NoScrollbarCarets, noScrollbarDiags: st.NoScrollbarDiagnostics, scrollbar: st.Scrollbar, scrollMarks: st.ScrollMarks,
 		autoClose: !st.NoAutoClose, noCommentAtEnd: st.NoExtendCommentsAtEnd,
 		folding: !st.NoFolding, keepFoldMarkers: st.KeepFoldMarkers,
 		bracketColors: st.BracketColors, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
@@ -392,7 +400,7 @@ func (st *State) options() options {
 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, semantic: st.SemanticTokens, diffBase: st.DiffBase, changeColumn: st.ChangeColumn, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
-		onGutterClick: st.OnGutterClick, markColumn: st.GutterMarkColumn, markHint: st.GutterMarkHint, onMarkClick: st.OnGutterMarkClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits), gutterPad: st.GutterPadding,
+		onGutterClick: st.OnGutterClick, markColumn: st.GutterMarkColumn, markHint: st.GutterMarkHint, onMarkClick: st.OnGutterMarkClick, contextMenuBefore: st.ContextMenuBefore, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits), gutterPad: st.GutterPadding,
 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
 		renderCompletions: st.RenderCompletions, renderHover: st.RenderHover,
 	}

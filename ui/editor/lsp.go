@@ -408,11 +408,17 @@ func (ed *editor) requestHover(off int) bool {
 	return ed.o.onHover != nil || len(ed.hover.diags) > 0
 }
 
-// diagnosticsAt returns the diagnostics holding off.
+func (d Diagnostic) hasHoverText() bool { return d.Message != "" || d.Source != "" }
+
+func (ed *editor) hasHoverableDiag() bool {
+	return slices.ContainsFunc(ed.diags, Diagnostic.hasHoverText)
+}
+
+// diagnosticsAt returns the diagnostics holding off that carry hover text.
 func (ed *editor) diagnosticsAt(off int) []Diagnostic {
 	var out []Diagnostic
 	for _, d := range ed.diags {
-		if off >= d.Start && off <= max(d.End, d.Start+1) {
+		if d.hasHoverText() && off >= d.Start && off <= max(d.End, d.Start+1) {
 			out = append(out, d)
 		}
 	}

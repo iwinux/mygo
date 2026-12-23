@@ -71,6 +71,7 @@ type options struct {
 	markColumn          bool
 	markHint            GutterMark
 	onMarkClick         func(int)
+	contextMenuBefore   func(m *ui.Menu, offset int)
 	contextMenu         func(m *ui.Menu)
 	onInput             func(InputEvent) bool
 	noInputMethod       bool
@@ -84,8 +85,9 @@ type options struct {
 	// noScrollbar draws no vertical scroll bar, as the old side of a split
 	// diff, whose sides share the new one's, though it keeps its room.
 	// noScrollbarCarets draws no marks of the carets along the vertical
-	// bar (NoScrollbarCarets).
-	noScrollbar, noScrollbarCarets bool
+	// bar (NoScrollbarCarets); noScrollbarDiags draws no diagnostic marks
+	// along it (NoScrollbarDiagnostics).
+	noScrollbar, noScrollbarCarets, noScrollbarDiags bool
 	// keepScrollbars shows the thumbs with the pointer away, and
 	// hideScrollbars shows no bars, nor keeps their room (KeepScrollbars,
 	// NoScrollbars). scrollbar is how the bars look (Scrollbar).

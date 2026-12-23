@@ -1454,11 +1454,13 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect) {
 				mark(top, float32(h.geometry(end-1).below-top), width-3, 3, m.Color)
 			}
 		}
-		for i, d := range ed.diags {
-			if i > 2000 {
-				break
+		if !ed.o.noScrollbarDiags {
+			for i, d := range ed.diags {
+				if i > 2000 {
+					break
+				}
+				mark(h.top(v.text.LineOf(d.Start)), v.lineHeight, width-3, 3, ct.SeverityColor(d.Severity))
 			}
-			mark(h.top(v.text.LineOf(d.Start)), v.lineHeight, width-3, 3, ct.SeverityColor(d.Severity))
 		}
 		if !shown {
 			return
