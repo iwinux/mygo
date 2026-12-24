@@ -316,7 +316,7 @@ func (t *androidToolchain) buildRustModule(ctx context.Context, c *Config, m *na
 		inputs, err := cargoPathDeps(src, plan.Target)
 		if err != nil {
 			warnf("Keeping the build of %s in the cache: %v", what, err)
-		} else if _, err := storeNativeCache(key, src, nativeCacheEntry{Group: group, Lib: filepath.Base(built)}, []string{built}, inputs); err != nil {
+		} else if _, _, err := storeNativeCache(key, src, nativeCacheEntry{Group: group, Lib: filepath.Base(built)}, []string{built}, inputs); err != nil {
 			warnf("Keeping the build of %s in the cache: %v", what, err)
 		}
 	}

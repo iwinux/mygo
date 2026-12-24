@@ -100,12 +100,12 @@ func buildNative(dir string, lib nativelib.Library, goos, goarch, minMacOS strin
 	}
 	if key != "" {
 		if files, e, ok := lookupNativeCache(key, src); ok {
-			if !installed(local, lib.Name, key) || !fileExists(out) {
+			if !installed(local, lib.Name, e.stamp) || !fileExists(out) {
 				markInstalled(local, lib.Name, "")
 				if err := replaceFile(filepath.Join(files, e.Lib), out); err != nil {
 					return fail(err)
 				}
-				markInstalled(local, lib.Name, key)
+				markInstalled(local, lib.Name, e.stamp)
 			}
 			t.doneAs(cacheNote(what))
 			return out, nil
@@ -129,10 +129,10 @@ func buildNative(dir string, lib nativelib.Library, goos, goarch, minMacOS strin
 	}
 	if key != "" {
 		t.set("keeping the build")
-		if err := cacheNative(key, group, tool, src, built, goos, goarch); err != nil {
+		if stamp, err := cacheNative(key, group, tool, src, built, goos, goarch); err != nil {
 			warnf("Keeping the build of %s in the cache: %v", what, err)
 		} else {
-			markInstalled(local, lib.Name, key)
+			markInstalled(local, lib.Name, stamp)
 		}
 	}
 	t.done("Built " + what)
@@ -140,8 +140,8 @@ func buildNative(dir string, lib nativelib.Library, goos, goarch, minMacOS strin
 }
 
 // cacheNative keeps the library built from the sources in src with tool
-// in the cache, as the entry of key.
-func cacheNative(key, group, tool, src, built, goos, goarch string) error {
+// in the cache, as the entry of key, and returns its install stamp.
+func cacheNative(key, group, tool, src, built, goos, goarch string) (string, error) {
 	var inputs []string
 	var err error
 	if tool == "cargo" {
@@ -151,10 +151,10 @@ func cacheNative(key, group, tool, src, built, goos, goarch string) error {
 		inputs, err = zigPathDeps(src)
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = storeNativeCache(key, src, nativeCacheEntry{Group: group, Lib: filepath.Base(built)}, []string{built}, inputs)
-	return err
+	_, stamp, err := storeNativeCache(key, src, nativeCacheEntry{Group: group, Lib: filepath.Base(built)}, []string{built}, inputs)
+	return stamp, err
 }
 
 // errMacOSOnly is the error of a Rust library for macOS built elsewhere.
