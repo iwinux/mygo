@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,6 +49,11 @@ type nativeCacheEntry struct {
 	Lib        string   `json:"lib"`
 	Frameworks []string `json:"frameworks,omitempty"`
 	Resources  []string `json:"resources,omitempty"`
+
+	// stamp identifies this build for the install stamp (installed): the
+	// cache key together with Inputs, so that a library built from other
+	// external inputs under the same key is not taken for this one.
+	stamp string
 }
 
 // nativeCacheKeep is how many builds of a library for a target the cache
@@ -86,6 +92,34 @@ func nativeCacheKey(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// nativeCacheStamp returns the install stamp of an entry of key with
+// inputs: the hash of key and each external input's relative path and
+// hash, so that a stamp changes with the external inputs even when a
+// cache entry replaces one under the same key, and never matches a bare
+// key written before inputs were stamped.
+func nativeCacheStamp(key string, inputs map[string]string) string {
+	parts := make([]string, 0, 1+2*len(inputs))
+	parts = append(parts, key)
+	for _, rel := range slices.Sorted(maps.Keys(inputs)) {
+		parts = append(parts, rel, inputs[rel])
+	}
+	return nativeCacheKey(parts...)
+}
+
+// cacheAbs returns the absolute, link-resolved path of p, so that paths
+// between a build's directory and its external inputs agree whether the
+// caller passed a relative path or one through a link.
+func cacheAbs(p string) (string, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return real, nil
+	}
+	return abs, nil
+}
+
 // lookupNativeCache returns the entry of key, and its files' directory,
 // when there is one whose inputs outside src are still those it was built
 // from.
@@ -103,9 +137,15 @@ func lookupNativeCache(key, src string) (string, nativeCacheEntry, bool) {
 	if json.Unmarshal(data, &e) != nil || e.Lib == "" {
 		return "", nativeCacheEntry{}, false
 	}
-	for rel, want := range e.Inputs {
-		if h, err := inputHash(filepath.Join(src, rel)); err != nil || h != want {
+	if len(e.Inputs) > 0 {
+		absSrc, err := cacheAbs(src)
+		if err != nil {
 			return "", nativeCacheEntry{}, false
+		}
+		for rel, want := range e.Inputs {
+			if h, err := inputHash(filepath.Join(absSrc, filepath.FromSlash(rel))); err != nil || h != want {
+				return "", nativeCacheEntry{}, false
+			}
 		}
 	}
 	files := filepath.Join(dir, "files")
@@ -115,55 +155,67 @@ func lookupNativeCache(key, src string) (string, nativeCacheEntry, bool) {
 	// Its time of use, which pruning goes by.
 	now := time.Now()
 	_ = os.Chtimes(filepath.Join(dir, "entry.json"), now, now)
+	e.stamp = nativeCacheStamp(key, e.Inputs)
 	return files, e, true
 }
 
 // storeNativeCache keeps the files of a build as the entry of key and
-// returns its files' directory, or "" when it keeps none: each of paths
-// goes under its base name, and e names them so. inputs are the files and
-// directories outside src that it was built from.
-func storeNativeCache(key, src string, e nativeCacheEntry, paths, inputs []string) (string, error) {
+// returns its files' directory and install stamp, or "", "" when it keeps
+// none: each of paths goes under its base name, and e names them so.
+// inputs are the files and directories outside src that it was built
+// from.
+func storeNativeCache(key, src string, e nativeCacheEntry, paths, inputs []string) (string, string, error) {
 	root := nativeCacheRoot()
 	if root == "" {
-		return "", nil
+		return "", "", nil
 	}
 	if err := os.MkdirAll(root, 0o755); err != nil {
-		return "", err
+		return "", "", err
 	}
-	for _, in := range inputs {
-		rel, err := filepath.Rel(src, in)
+	if len(inputs) > 0 {
+		absSrc, err := cacheAbs(src)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
-		h, err := inputHash(in)
-		if err != nil {
-			return "", err
+		for _, in := range inputs {
+			absIn, err := cacheAbs(in)
+			if err != nil {
+				return "", "", err
+			}
+			rel, err := filepath.Rel(absSrc, absIn)
+			if err != nil {
+				return "", "", err
+			}
+			h, err := inputHash(absIn)
+			if err != nil {
+				return "", "", err
+			}
+			if e.Inputs == nil {
+				e.Inputs = map[string]string{}
+			}
+			e.Inputs[filepath.ToSlash(rel)] = h
 		}
-		if e.Inputs == nil {
-			e.Inputs = map[string]string{}
-		}
-		e.Inputs[filepath.ToSlash(rel)] = h
 	}
 	tmp, err := os.MkdirTemp(root, ".tmp-")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer os.RemoveAll(tmp)
 	files := filepath.Join(tmp, "files")
 	if err := os.Mkdir(files, 0o755); err != nil {
-		return "", err
+		return "", "", err
 	}
 	for _, p := range paths {
 		if err := copyPath(p, filepath.Join(files, filepath.Base(p))); err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	data, err := json.MarshalIndent(e, "", "  ")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if err := os.WriteFile(filepath.Join(tmp, "entry.json"), data, 0o644); err != nil {
-		return "", err
+		return "", "", err
 	}
 	dir := filepath.Join(root, key)
 	// An entry there is one whose inputs changed, or another run's of the
@@ -174,10 +226,10 @@ func storeNativeCache(key, src string, e nativeCacheEntry, paths, inputs []strin
 	if os.Rename(tmp, dir) != nil {
 		// Another run put its entry there in between, or one in use
 		// stays (Windows): this build is not kept.
-		return "", nil
+		return "", "", nil
 	}
 	pruneNativeCache(root, e.Group, key)
-	return filepath.Join(dir, "files"), nil
+	return filepath.Join(dir, "files"), nativeCacheStamp(key, e.Inputs), nil
 }
 
 // pruneNativeCache removes the entries of group but the most recently
@@ -428,23 +480,23 @@ func installStamp(dir, lib string) string {
 	return filepath.Join(dir, ".mygo-"+lib+".key")
 }
 
-// installed reports whether the build key of lib is what dir holds.
-func installed(dir, lib, key string) bool {
-	if key == "" {
+// installed reports whether the build stamp of lib is what dir holds.
+func installed(dir, lib, stamp string) bool {
+	if stamp == "" {
 		return false
 	}
 	data, err := os.ReadFile(installStamp(dir, lib))
-	return err == nil && string(data) == key
+	return err == nil && string(data) == stamp
 }
 
-// markInstalled records that dir holds the build key of lib, or forgets
-// what it held when key is "".
-func markInstalled(dir, lib, key string) {
-	if key == "" {
+// markInstalled records that dir holds the build stamp of lib, or forgets
+// what it held when stamp is "".
+func markInstalled(dir, lib, stamp string) {
+	if stamp == "" {
 		_ = os.Remove(installStamp(dir, lib))
 		return
 	}
-	_ = os.WriteFile(installStamp(dir, lib), []byte(key), 0o644)
+	_ = os.WriteFile(installStamp(dir, lib), []byte(stamp), 0o644)
 }
 
 // progress shows the last line a build prints as what its step is doing,

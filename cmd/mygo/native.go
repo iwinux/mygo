@@ -55,8 +55,9 @@ type nativeBuild struct {
 	// key identifies what it was built from, wherever its sources are:
 	// their hash, those of the modules it uses, and the target.
 	key string
-	// cached is the key of its entry in the cache (native_cache.go), when
-	// it is there, which also names the toolchain that built it.
+	// cached is the install stamp of its entry in the cache
+	// (native_cache.go), when it is there, which identifies the sources,
+	// external inputs and toolchain that built it.
 	cached string
 }
 
@@ -498,7 +499,7 @@ func swiftProduct(dir, src, product, what string, args []string, key, goarch, co
 			for _, r := range e.Resources {
 				b.resources = append(b.resources, filepath.Join(files, r))
 			}
-			b.cached = cacheKey
+			b.cached = e.stamp
 			return b, true, nil
 		}
 	}
@@ -566,12 +567,12 @@ func cacheSwift(key, group, src string, scratch []string, binDir string, b nativ
 			paths = append(paths, filepath.Join(binDir, d.Name()))
 		}
 	}
-	files, err := storeNativeCache(key, src, e, paths, inputs)
+	files, stamp, err := storeNativeCache(key, src, e, paths, inputs)
 	if err != nil || files == "" {
 		return nativeBuild{}, err
 	}
 	c := b
-	c.cached = key
+	c.cached = stamp
 	c.dylib = filepath.Join(files, e.Lib)
 	c.frameworks, c.resources = nil, nil
 	for _, f := range e.Frameworks {
