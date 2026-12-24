@@ -17,7 +17,7 @@ import (
 // Shift for a tap, and not otherwise: a tap of Shift alone, a chord whose
 // key they were shown, or one held past the tap's time reaches them as ever.
 func TestChordModifierReleaseIsHeldBackFromInputMethodsThatMissedItsKey(t *testing.T) {
-	s, _ := inputContextFixture(t)
+	s, _ := focusedSurfaceFixture(t)
 	runOnMainTest(t, func() error {
 		var err error
 		shown := 0

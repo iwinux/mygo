@@ -185,13 +185,7 @@ func (s *surface) setMarkedText(text string, selected, replacement nsRange) {
 // discardComposition has the input method give up its composition.
 func (s *surface) discardComposition() {
 	s.marked = ""
-	ctx := send(s.view, "inputContext")
-	if ctx == 0 {
-		ctx = s.inputCtx
-	}
-	if ctx != 0 {
-		send(ctx, "discardMarkedText")
-	}
+	send(send(s.view, "inputContext"), "discardMarkedText")
 }
 
 func (s *surface) insertText(text string, replacement nsRange) {
