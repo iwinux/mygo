@@ -77,6 +77,13 @@ func (b *Backend) chordRelease(ev id) *surface {
 	return nil
 }
 
+// isFocused reports whether the surface's view has the keyboard: first
+// responder of the key window.
+func (s *surface) isFocused() bool {
+	return s.w != nil && !s.w.closed && s.w.win != 0 && s.view != 0 &&
+		sendBool(s.w.win, "isKeyWindow") && send(s.w.win, "firstResponder") == s.view
+}
+
 // holdRelease keeps ev, a modifier's release the view has been told of,
 // from the input method until tapWindow has passed since the modifier went
 // down.
