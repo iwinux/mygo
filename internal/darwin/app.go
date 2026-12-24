@@ -141,7 +141,7 @@ func (b *Backend) Init(h platform.AppHandler, opts platform.AppOptions) error {
 			uintptr(nsArray(no, no)),
 			uintptr(nsArray(nsString("NSAutoFillHeuristicControllerEnabled"), nsString("NSAutoFillHeuristicsEnabled"))))))
 
-	b.app = send(class("NSApplication"), "sharedApplication")
+	b.app = send(class("MyGoApplication"), "sharedApplication")
 	send(b.app, "setActivationPolicy:", activationPolicy(opts.ActivationPolicy))
 	// No automatic "Show Tab Bar" items and window tabbing.
 	send(class("NSWindow"), "setAllowsAutomaticWindowTabbing:", 0)
@@ -274,6 +274,7 @@ func registerClasses() {
 		return
 	}
 	classesOnce = true
+	registerApplicationClass()
 	registerAppDelegate()
 	registerWindowClasses()
 	registerSurfaceClass()
