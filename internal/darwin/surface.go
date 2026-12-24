@@ -187,6 +187,16 @@ type surface struct {
 	marked      string
 	markedSel   nsRange
 	keyDown     bool // in interpretKeyEvents: text typed with the key
+	// unseenKey says a key went down, since a modifier last did at
+	// modifierDown, that the input method was not shown. heldRelease is
+	// the modifier's release kept from the input method meanwhile, the
+	// heldSeq-th so kept, and toldRelease the one it is being given, which
+	// the view has heard of: see registerApplicationClass.
+	unseenKey    bool
+	modifierDown time.Time
+	heldRelease  id
+	heldSeq      int
+	toldRelease  id
 	// withheld is the key keyDown: kept from the content while the input
 	// method composed, or Backspace, during interpretKeyEvents:
 	// doCommandBySelector: sends it if the input method ends the
@@ -348,6 +358,7 @@ func (s *surface) destroy() {
 	s.setASCIIInput(false)
 	s.deactivateInputContext()
 	s.inputCtx = 0
+	s.dropHeldRelease()
 	s.CancelDataDrag()
 	if s.link != 0 {
 		send(s.link, "invalidate")
@@ -1309,6 +1320,10 @@ func (s *surface) flagsChanged(ev id) {
 	if code == platform.CodeUnknown {
 		return
 	}
+	if down {
+		s.unseenKey = false
+		s.modifierDown = time.Now()
+	}
 	mods := eventMods(ev)
 	if code == platform.CodeCapsLock {
 		// Told of once for each change of the lock, not as the key moves.
@@ -1692,6 +1707,7 @@ func registerSurfaceClass() {
 			mods := eventMods(ev)
 			text := s.input.Active && mods&(platform.ModSuper|platform.ModCtrl) == 0
 			ime := text && !s.input.NoInputMethod
+			s.unseenKey = true
 			// A key typed while the input method composes is the input
 			// method's, as Enter choosing a candidate or Escape giving the
 			// composition up, as GTK's and IMM32's filtering keeps them on
@@ -1729,6 +1745,7 @@ func registerSurfaceClass() {
 				if withheld {
 					s.withheld = &key
 				}
+				s.unseenKey = false
 				interpretKeys(self, ev)
 				s.keyDown, s.withheld = false, nil
 				if s.refused {
@@ -1749,7 +1766,7 @@ func registerSurfaceClass() {
 			}
 		}),
 		method("flagsChanged:", func(self id, _ objc.SEL, ev id) {
-			if s := b().surfaceOf(self); s != nil {
+			if s := b().surfaceOf(self); s != nil && ev != s.toldRelease {
 				s.send(platform.SurfaceEvent{Kind: platform.ModifiersChanged, Mods: eventMods(ev)})
 				s.flagsChanged(ev)
 			}
