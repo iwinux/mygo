@@ -4575,7 +4575,9 @@ closed window is retained.
   docs/ui/inspector.md), as Chrome's developer tools. A window whose
   DevTools are on (`surface.Conn.DevTools`, from `PageOptions.DevTools`)
   gets one (`inspectorAttach`), which opens for the Toggle Developer Tools
-  item (`Conn.ToggleDevTools`), F12, or Alt+Cmd+I (Ctrl+Shift+I), and
+  item (`Conn.ToggleDevTools`), `Window.OpenDevTools`/`CloseDevTools`/
+  `ToggleDevTools`/`IsDevToolsOpened` (`Conn.OpenDevTools` et al.), F12, or
+  Alt+Cmd+I (Ctrl+Shift+I), and
   picks for Shift+Cmd+C (Ctrl+Shift+C). The engine reaches it through
   `engine.insp`, an interface (`devTools`), behind the constant
   `inspectorBuilt`: it sees events before the engine (its keys, the

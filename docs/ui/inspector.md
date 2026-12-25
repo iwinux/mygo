@@ -7,7 +7,9 @@ highlighted over the content, the work each frame does, and issues.
 
 Windows whose developer tools are on open it with View → Toggle Developer
 Tools, `F12`, or `Alt+Cmd+I` on macOS and `Ctrl+Shift+I` elsewhere, and
-`Shift+Cmd+C` (`Ctrl+Shift+C`) opens it picking an element. Developer
+`Shift+Cmd+C` (`Ctrl+Shift+C`) opens it picking an element. From Go,
+`win.OpenDevTools()`, `win.CloseDevTools()`, `win.ToggleDevTools()` and
+`win.IsDevToolsOpened()` control it. Developer
 tools are on in development builds, as the web inspector is, and
 `WindowOptions.Page.DevTools` turns them on or off for a window:
 

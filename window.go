@@ -2022,6 +2022,60 @@ func (p *Page) ProcessID() int { return pageGet(p.w, platform.Window.ProcessID) 
 // crashed or exited, so ask again rather than keep it.
 func (p *Page) GPUProcessID() int { return pageGet(p.w, platform.Window.GPUProcessID) }
 
+// OpenDevTools opens the window's developer tools: the inspector of native UI
+// for a window showing Content, or the web inspector for a web page (unless
+// disabled with PageOptions.DevTools, or compiled out with mygo_noinspector).
+func (w *Window) OpenDevTools() {
+	if w.content {
+		w.do(func(platform.Window) {
+			if c := w.conn; c != nil && c.OpenDevTools != nil {
+				c.OpenDevTools()
+			}
+		})
+		return
+	}
+	w.pg.OpenDevTools()
+}
+
+// CloseDevTools closes the window's developer tools.
+func (w *Window) CloseDevTools() {
+	if w.content {
+		w.do(func(platform.Window) {
+			if c := w.conn; c != nil && c.CloseDevTools != nil {
+				c.CloseDevTools()
+			}
+		})
+		return
+	}
+	w.pg.CloseDevTools()
+}
+
+// IsDevToolsOpened reports whether the window's developer tools are open.
+func (w *Window) IsDevToolsOpened() bool {
+	if w.content {
+		return get(w, func(platform.Window) bool {
+			if c := w.conn; c != nil && c.IsDevToolsOpened != nil {
+				return c.IsDevToolsOpened()
+			}
+			return false
+		})
+	}
+	return w.pg.IsDevToolsOpened()
+}
+
+// ToggleDevTools opens or closes the window's developer tools.
+func (w *Window) ToggleDevTools() {
+	if w.content {
+		w.do(func(platform.Window) {
+			if c := w.conn; c != nil && c.ToggleDevTools != nil {
+				c.ToggleDevTools()
+			}
+		})
+		return
+	}
+	w.pg.ToggleDevTools()
+}
+
 // OpenDevTools opens the web inspector (unless disabled with
 // PageOptions.DevTools).
 func (p *Page) OpenDevTools() { p.w.page(platform.Window.OpenDevTools) }

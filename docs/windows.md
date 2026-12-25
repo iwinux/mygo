@@ -1648,11 +1648,13 @@ that is not an expression, such as `a(); b()`, which MyGo tries as one
 first, makes WebKit fire the page's `error` event with `Script error.`,
 which a listener hears as `Uncaught Script error.`.
 
-### The web inspector
+### The inspector
 
 `OpenDevTools`, `CloseDevTools`, `ToggleDevTools` and `IsDevToolsOpened`
-of a page control its inspector, when it has one, see
-[the web inspector](frontend.md#the-web-inspector).
+of a `Window` control its inspector when it has one: the
+[web inspector](frontend.md#the-web-inspector) for a web page, or the
+[inspector of native UI](ui/inspector.md) for a window showing `Content`.
+A `Page` has the same methods for web pages and embedded web views.
 
 ### The page's process
 
