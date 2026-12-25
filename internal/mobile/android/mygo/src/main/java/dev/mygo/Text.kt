@@ -103,20 +103,24 @@ object Text {
         return wi > 0f && abs(ww - wi) < 0.5f
     }
 
+    private fun resolveSystem(name: String): Typeface? = when (name.lowercase()) {
+        "sans-serif" -> Typeface.SANS_SERIF
+        "serif" -> Typeface.SERIF
+        "monospace" -> systemMono
+        else -> Typeface.create(name, Typeface.NORMAL).takeIf { it != Typeface.DEFAULT }
+    }
+
     /** The typeface of a CSS-like list of families, at a weight. */
     private fun typeface(families: String, weight: Long, italic: Boolean): Typeface {
         val key = "$families|$weight|$italic"
         faces[key]?.let { return it }
-        var base: Typeface? = null
-        for (raw in families.split(',')) {
-            val f = raw.trim().trim('"', '\'')
-            base = registered[f]?.let { nearest(it, weight, italic) } ?: when (f.lowercase()) {
-                "", "system-ui", "sans-serif", "ui-sans-serif", "-apple-system" -> Typeface.SANS_SERIF
-                "serif", "ui-serif" -> Typeface.SERIF
-                "monospace", "ui-monospace" -> systemMono
-                else -> Typeface.create(f, Typeface.NORMAL).takeIf { it != Typeface.DEFAULT }
+        val base = pickFamily(families) { f ->
+            registered[f]?.let { nearest(it, weight, italic) } ?: when (f.lowercase()) {
+                "system-ui", "ui-sans-serif", "-apple-system" -> Typeface.SANS_SERIF
+                "ui-serif" -> Typeface.SERIF
+                "ui-monospace" -> systemMono
+                else -> resolveSystem(f)
             }
-            if (base != null) break
         }
         val face = if (Build.VERSION.SDK_INT >= 28) {
             Typeface.create(base ?: Typeface.SANS_SERIF, weight.toInt().coerceIn(1, 1000), italic)
@@ -365,4 +369,32 @@ object Text {
         }
         return r
     }
+
+    @Synchronized
+    fun checkFamilies(c: CheckFontFamiliesCall): CheckFontFamiliesReply {
+        val r = CheckFontFamiliesReply()
+        val names = ArrayList<String>(c.names.size)
+        val mono = ArrayList<Boolean>(c.names.size)
+        for (name in c.names) {
+            val tf = resolveSystem(name) ?: continue
+            names.add(name)
+            mono.add(isMonospaced(tf))
+        }
+        r.names = names
+        r.monospaced = mono.toBooleanArray()
+        return r
+    }
+}
+
+/**
+ * Picks the first family in a comma-separated CSS-like list that resolve
+ * recognizes, skipping empty entries and stripping surrounding quotes.
+ */
+internal fun <T> pickFamily(families: String, resolve: (String) -> T?): T? {
+    for (raw in families.split(',')) {
+        val f = raw.trim().trim('"', '\'')
+        if (f.isEmpty()) continue
+        resolve(f)?.let { return it }
+    }
+    return null
 }
