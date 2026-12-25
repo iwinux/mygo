@@ -50,15 +50,17 @@ func TestDeviceOnDesktop(t *testing.T) {
 }
 
 // Shared text stays intact. Only a separate web link or a whole URL fills
-// URL; Subject is trimmed; files and copy errors deliver even without text;
-// and an empty share (even with a subject) or a removed listener delivers nothing.
+// URL; Subject is trimmed and delivers even on its own; files and copy errors
+// deliver even without text; and an empty share or a removed listener delivers
+// nothing.
 func TestOnOpenShare(t *testing.T) {
 	var got []IncomingShare
 	off := App.OnOpenShare(func(s IncomingShare) { got = append(got, s) })
 	defer off()
 	onMain(func() {
 		openShare(share.Event{})
-		openShare(share.Event{Subject: "Ignored subject"})
+		openShare(share.Event{Subject: "   "})
+		openShare(share.Event{Subject: "  Only subject  "})
 		openShare(share.Event{Text: "  ", URL: "content://provider/file"})
 		openShare(share.Event{Subject: "  Page Title  ", Text: "  https://example.com/a%20b  "})
 		openShare(share.Event{Text: "https://example.com/a and more"})
@@ -81,6 +83,7 @@ func TestOnOpenShare(t *testing.T) {
 		openShare(share.Event{Text: "another"})
 	})
 	want := []IncomingShare{
+		{Subject: "Only subject"},
 		{Subject: "Page Title", Text: "  https://example.com/a%20b  ", URL: "https://example.com/a%20b"},
 		{Text: "https://example.com/a and more"},
 		{Subject: "Note", Text: "title", URL: "http://example.org"},

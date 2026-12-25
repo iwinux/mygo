@@ -4,7 +4,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class SharedTextTest {
     private val link = "https://example.org/post"
@@ -139,9 +145,17 @@ class SharedTextTest {
         assertEquals(listOf(SharePayload(subject = "", text = "", url = "", fileErrors = errs)), got)
     }
 
-    @Test fun subjectAloneWithoutTextLinkOrFilesProducesNothing() {
+    @Test fun subjectAloneDeliversWithEmptyRest() {
         val share = SharedText("   ", "content://provider/doc.pdf")
-        assertEquals(emptyList<SharePayload>(), deliveredPayloads(share, subject = "Report.pdf"))
+        assertEquals(
+            listOf(SharePayload(subject = "Report.pdf", text = "", url = "")),
+            deliveredPayloads(share, subject = "  Report.pdf  "),
+        )
+    }
+
+    @Test fun blankSubjectAloneProducesNothing() {
+        val share = SharedText("   ", "content://provider/doc.pdf")
+        assertEquals(emptyList<SharePayload>(), deliveredPayloads(share, subject = "   "))
     }
 
     @Test fun multipleTextsAttachSubjectAndFilesOnlyOnce() {
@@ -193,33 +207,280 @@ class SharedTextTest {
         assertEquals("image/*", chooseShareMime(null, null, "image/*"))
     }
 
-    @Test fun copySharedFilesReportsFailuresWithoutStopping() {
-        val result = copySharedFiles(
-            items = listOf("a.jpg", "bad.jpg", "b.png"),
-            nameOf = { it },
+    @Test fun deliverShareReportsCopyFailuresWithoutStopping() {
+        data class Item(val name: String, val mime: String)
+        val emitted = ArrayList<SharePayload>()
+        val opened = ArrayList<List<Item>>()
+        deliverShare(
+            share = SharedText("caption", null),
+            subject = "Photos",
+            items = listOf(Item("a.jpg", "image/jpeg"), Item("bad.jpg", "image/jpeg"), Item("b.png", "image/png")),
+            receivePatterns = listOf("image/*"),
+            fileAssociationPatterns = emptyList(),
+            mimeOf = { it.mime },
+            nameOf = { it.name },
             copy = { item, name ->
-                if (item == "bad.jpg") throw IOException("permission denied")
+                if (item.name == "bad.jpg") throw IOException("permission denied")
                 "/cache/shared/1/$name"
             },
+            emitShare = { emitted.add(it) },
+            openFiles = { opened.add(it) },
         )
-        assertEquals(listOf("/cache/shared/1/a.jpg", "/cache/shared/1/b.png"), result.files)
-        assertEquals(listOf(ShareFileError("bad.jpg", "permission denied")), result.errors)
+        assertEquals(
+            listOf(
+                SharePayload(
+                    subject = "Photos",
+                    text = "caption",
+                    url = "",
+                    files = listOf("/cache/shared/1/a.jpg", "/cache/shared/1/b.png"),
+                    fileErrors = listOf(ShareFileError("bad.jpg", "permission denied")),
+                ),
+            ),
+            emitted,
+        )
+        assertEquals(emptyList<List<Item>>(), opened)
     }
 
-    @Test fun copySharedFilesHandlesBlankExceptionMessageAndFailingNameLookup() {
-        val result = copySharedFiles(
+    @Test fun deliverShareHandlesBlankExceptionMessageAndFailingNameLookup() {
+        val emitted = ArrayList<SharePayload>()
+        deliverShare(
+            share = SharedText(null, null),
+            subject = "",
             items = listOf("broken"),
+            receivePatterns = listOf("image/*"),
+            fileAssociationPatterns = emptyList(),
+            mimeOf = { "image/png" },
             nameOf = { throw SecurityException("no query") },
             copy = { _, _ -> throw SecurityException("") },
+            emitShare = { emitted.add(it) },
+            openFiles = {},
         )
-        assertEquals(emptyList<String>(), result.files)
-        assertEquals(1, result.errors.size)
-        assertEquals("file", result.errors[0].name)
-        assertTrue(result.errors[0].error.contains("SecurityException"))
+        assertEquals(1, emitted.size)
+        assertEquals(emptyList<String>(), emitted[0].files)
+        assertEquals(1, emitted[0].fileErrors.size)
+        assertEquals("file", emitted[0].fileErrors[0].name)
+        assertTrue(emitted[0].fileErrors[0].error.contains("SecurityException"))
+    }
+
+    @Test fun deliverShareReportsUnsupportedTypesInFileErrorsInsteadOfOpenFile() {
+        data class Item(val name: String, val mime: String?)
+        val emitted = ArrayList<SharePayload>()
+        val opened = ArrayList<List<Item>>()
+        deliverShare(
+            share = SharedText("mixed", null),
+            subject = "Bundle",
+            items = listOf(
+                Item("photo.jpg", "image/jpeg"),
+                Item("report.pdf", "application/pdf"),
+                Item("mystery", null),
+            ),
+            receivePatterns = listOf("image/*"),
+            fileAssociationPatterns = emptyList(),
+            mimeOf = { it.mime },
+            nameOf = { it.name },
+            copy = { _, name -> "/cache/shared/1/$name" },
+            emitShare = { emitted.add(it) },
+            openFiles = { opened.add(it) },
+        )
+        assertEquals(
+            listOf(
+                SharePayload(
+                    subject = "Bundle",
+                    text = "mixed",
+                    url = "",
+                    files = listOf("/cache/shared/1/photo.jpg"),
+                    fileErrors = listOf(
+                        ShareFileError("report.pdf", "unsupported file type: application/pdf"),
+                        ShareFileError("mystery", "unsupported file type: unknown"),
+                    ),
+                ),
+            ),
+            emitted,
+        )
+        assertEquals(emptyList<List<Item>>(), opened)
+    }
+
+    @Test fun deliverShareRoutesFileAssociationsToOpenFileAndUnsupportedToFileErrors() {
+        data class Item(val name: String, val mime: String)
+        val emitted = ArrayList<SharePayload>()
+        val opened = ArrayList<List<Item>>()
+        val pdf = Item("doc.pdf", "application/pdf")
+        deliverShare(
+            share = SharedText(null, null),
+            subject = "",
+            items = listOf(
+                Item("photo.png", "image/png"),
+                pdf,
+                Item("clip.mp4", "video/mp4"),
+            ),
+            receivePatterns = listOf("image/*"),
+            fileAssociationPatterns = listOf("application/pdf"),
+            mimeOf = { it.mime },
+            nameOf = { it.name },
+            copy = { _, name -> "/cache/shared/1/$name" },
+            emitShare = { emitted.add(it) },
+            openFiles = { opened.add(it) },
+        )
+        assertEquals(
+            listOf(
+                SharePayload(
+                    subject = "",
+                    text = "",
+                    url = "",
+                    files = listOf("/cache/shared/1/photo.png"),
+                    fileErrors = listOf(ShareFileError("clip.mp4", "unsupported file type: video/mp4")),
+                ),
+            ),
+            emitted,
+        )
+        assertEquals(listOf(listOf(pdf)), opened)
+    }
+
+    @Test fun deliverShareWithoutReceiveSharedFilesKeepsSendingFilesToOpenFile() {
+        val emitted = ArrayList<SharePayload>()
+        val opened = ArrayList<List<String>>()
+        deliverShare(
+            share = SharedText("caption", null),
+            subject = "Doc",
+            items = listOf("doc.pdf"),
+            receivePatterns = emptyList(),
+            fileAssociationPatterns = listOf("application/pdf"),
+            mimeOf = { "application/pdf" },
+            nameOf = { it },
+            copy = { _, _ -> throw AssertionError("must not copy via receiveSharedFiles") },
+            emitShare = { emitted.add(it) },
+            openFiles = { opened.add(it) },
+        )
+        assertEquals(listOf(SharePayload(subject = "Doc", text = "caption", url = "")), emitted)
+        assertEquals(listOf(listOf("doc.pdf")), opened)
+    }
+
+    @Test fun shareQueuePreservesIntentOrderWhenFirstCopyIsSlower() {
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val queue = ShareQueue(executor)
+            val firstCopyStarted = CountDownLatch(1)
+            val allowFirstCopyToFinish = CountDownLatch(1)
+            val allDelivered = CountDownLatch(3)
+            val emitted = CopyOnWriteArrayList<SharePayload>()
+
+            // 1. Slow share with a file copy.
+            queue.enqueueShare(
+                share = SharedText("first", null),
+                subject = "One",
+                items = listOf("slow.jpg"),
+                receivePatterns = listOf("image/*"),
+                fileAssociationPatterns = emptyList(),
+                mimeOf = { "image/jpeg" },
+                nameOf = { it },
+                copy = { _, name ->
+                    firstCopyStarted.countDown()
+                    assertTrue(allowFirstCopyToFinish.await(5, TimeUnit.SECONDS))
+                    "/cache/shared/1/$name"
+                },
+                emitShare = {
+                    emitted.add(it)
+                    allDelivered.countDown()
+                },
+                openFiles = {},
+            )
+
+            assertTrue(firstCopyStarted.await(5, TimeUnit.SECONDS))
+
+            // 2. Text-only share with no files must not overtake share 1.
+            queue.enqueueShare(
+                share = SharedText("second", null),
+                subject = "Two",
+                items = emptyList<String>(),
+                receivePatterns = listOf("image/*"),
+                fileAssociationPatterns = emptyList(),
+                mimeOf = { null },
+                nameOf = { it },
+                copy = { _, _ -> throw AssertionError("no files to copy") },
+                emitShare = {
+                    emitted.add(it)
+                    allDelivered.countDown()
+                },
+                openFiles = {},
+            )
+
+            // 3. Fast share with a file copy must also wait for shares 1 and 2.
+            queue.enqueueShare(
+                share = SharedText("third", null),
+                subject = "Three",
+                items = listOf("fast.jpg"),
+                receivePatterns = listOf("image/*"),
+                fileAssociationPatterns = emptyList(),
+                mimeOf = { "image/jpeg" },
+                nameOf = { it },
+                copy = { _, name -> "/cache/shared/3/$name" },
+                emitShare = {
+                    emitted.add(it)
+                    allDelivered.countDown()
+                },
+                openFiles = {},
+            )
+
+            assertEquals(emptyList<SharePayload>(), emitted)
+            allowFirstCopyToFinish.countDown()
+            assertTrue(allDelivered.await(5, TimeUnit.SECONDS))
+
+            assertEquals(
+                listOf(
+                    SharePayload(subject = "One", text = "first", url = "", files = listOf("/cache/shared/1/slow.jpg")),
+                    SharePayload(subject = "Two", text = "second", url = ""),
+                    SharePayload(subject = "Three", text = "third", url = "", files = listOf("/cache/shared/3/fast.jpg")),
+                ),
+                emitted,
+            )
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun cleanStaleSharedCacheDeletesOldCopiesWithoutTouchingThisProcessCopies() {
+        val cacheDir = Files.createTempDirectory("mygo-share-cache").toFile()
+        try {
+            val oldShare = File(cacheDir, "$SHARED_CACHE_DIR/100/old.jpg").apply {
+                parentFile!!.mkdirs()
+                writeText("old")
+            }
+            val leftoverStale = File(cacheDir, "shared-stale-prev/99/stray.jpg").apply {
+                parentFile!!.mkdirs()
+                writeText("stray")
+            }
+            val pickedFile = File(cacheDir, "picked/50/keep.txt").apply {
+                parentFile!!.mkdirs()
+                writeText("keep")
+            }
+
+            val pendingDeletes = ArrayList<() -> Unit>()
+            cleanStaleSharedCache(cacheDir) { pendingDeletes.add(it) }
+
+            // Immediately after staging (before background delete runs), old
+            // copies are already out of cache/shared and a new OnOpenFile copy
+            // created in this process lands in a fresh cache/shared directory.
+            assertFalse(oldShare.exists())
+            val newOpenFile = File(cacheDir, "$SHARED_CACHE_DIR/200/opened.pdf").apply {
+                parentFile!!.mkdirs()
+                writeText("current")
+            }
+
+            assertEquals(1, pendingDeletes.size)
+            pendingDeletes[0]()
+
+            assertTrue(newOpenFile.exists())
+            assertEquals("current", newOpenFile.readText())
+            assertTrue(pickedFile.exists())
+            assertFalse(leftoverStale.exists())
+            assertTrue(cacheDir.listFiles().orEmpty().none { it.name.startsWith("shared-stale-") })
+        } finally {
+            cacheDir.deleteRecursively()
+        }
     }
 
     private fun delivered(share: SharedText) = buildList {
-        share.send { text, link -> add(text to link) }
+        share.send { p -> add(p.text to p.url) }
     }
 
     private fun deliveredPayloads(

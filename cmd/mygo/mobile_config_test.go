@@ -66,6 +66,10 @@ func TestMobileConfigValidate(t *testing.T) {
 		`{"android": {"gradle": {"mirror": "mirrors.example.com/gradle"}}}`:       "gradle.mirror",
 		`{"android": {"gradle": {"networkTimeout": -1}}}`:                         "gradle.networkTimeout",
 		`{"android": {"receiveSharedFiles": [""]}}`:                               "receiveSharedFiles",
+		`{"android": {"receiveSharedFiles": [null]}}`:                             "receiveSharedFiles[0]: null",
+		`{"android": {"receiveSharedFiles": ["image/*", null]}}`:                  "receiveSharedFiles[1]: null",
+		`{"android": {"receiveSharedFiles": [123]}}`:                              "receiveSharedFiles[0]",
+		`{"android": {"receiveSharedFiles": "image/*"}}`:                          "receiveSharedFiles",
 		`{"android": {"receiveSharedFiles": ["image"]}}`:                          "receiveSharedFiles",
 		`{"android": {"receiveSharedFiles": ["image/"]}}`:                         "receiveSharedFiles",
 		`{"android": {"receiveSharedFiles": ["*/png"]}}`:                          "receiveSharedFiles",
@@ -408,7 +412,7 @@ func TestAndroidManifestReceiveSharedFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(c.Android.ReceiveSharedFiles, []string{"image/*", "image/*", "application/pdf"}) {
+	if !slices.Equal([]string(c.Android.ReceiveSharedFiles), []string{"image/*", "image/*", "application/pdf"}) {
 		t.Fatalf("normalized receiveSharedFiles = %q", c.Android.ReceiveSharedFiles)
 	}
 	m := string(androidManifest(c, nil))
@@ -429,20 +433,39 @@ func TestAndroidManifestReceiveSharedFiles(t *testing.T) {
 		!strings.Contains(m, `android:value="image/*,application/pdf"`) {
 		t.Errorf("missing or wrong receiveSharedFiles metadata:\n%s", m)
 	}
+	if strings.Contains(m, "dev.mygo.fileAssociations") {
+		t.Errorf("unexpected fileAssociations metadata without fileAssociations:\n%s", m)
+	}
 	// Does not affect macOS Info.plist.
 	if plist := string(infoPlist(c, "Notes", "", "")); strings.Contains(plist, "CFBundleDocumentTypes") || strings.Contains(plist, "image") {
 		t.Errorf("macOS Info.plist affected by android.receiveSharedFiles:\n%s", plist)
 	}
 
 	// Overlapping with fileAssociations keeps VIEW from fileAssociations
-	// without duplicating SEND/SEND_MULTIPLE, while keeping metadata.
-	c.FileAssociations = []FileAssociation{{Ext: []string{"pdf"}, MimeType: "application/pdf"}}
+	// without duplicating SEND/SEND_MULTIPLE, while recording both metadata
+	// entries and ignoring non-Android associations.
+	c.FileAssociations = []FileAssociation{
+		{Ext: []string{"pdf"}, MimeType: "application/pdf"},
+		{Ext: []string{"md"}, MimeType: "text/markdown", Platforms: []string{"darwin"}},
+	}
 	m = string(androidManifest(c, nil))
 	if got := strings.Count(m, `android:mimeType="application/pdf"`); got != 3 {
 		t.Errorf("overlapping application/pdf filters = %d, want 3 (VIEW, SEND, SEND_MULTIPLE)\n%s", got, m)
 	}
 	if !strings.Contains(m, `android:value="image/*,application/pdf"`) {
 		t.Errorf("metadata dropped overlapping MIME type:\n%s", m)
+	}
+	if !strings.Contains(m, `android:name="dev.mygo.fileAssociations"`) ||
+		!strings.Contains(m, `android:value="application/pdf"`) ||
+		strings.Contains(m, "text/markdown") {
+		t.Errorf("missing or wrong fileAssociations metadata:\n%s", m)
+	}
+
+	// null for the whole receiveSharedFiles field is accepted as unset.
+	nullDir := t.TempDir()
+	writeBytes(t, filepath.Join(nullDir, jsonConfig), []byte(`{"android": {"receiveSharedFiles": null}}`))
+	if nc, err := loadConfig(nullDir); err != nil || len(nc.Android.ReceiveSharedFiles) != 0 {
+		t.Errorf("receiveSharedFiles null: %v, %q", err, nc.Android.ReceiveSharedFiles)
 	}
 }
 

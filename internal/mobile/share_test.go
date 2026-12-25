@@ -88,6 +88,7 @@ func TestOpenShare(t *testing.T) {
 	mygo.App.WhenReady(func() {
 		off()
 		share("", "caption", "", nil, nil, nil)
+		share("Only Subject", "", "", nil, nil, nil)
 		share("", "", "", []string{"/cache/shared/2/photo.jpg"}, []string{"bad.jpg"}, []string{"permission denied"})
 		deliver(encodeEvent(func(w *wire.Writer) {
 			w.Uvarint(wire.EventOpenURLs)
@@ -100,6 +101,7 @@ func TestOpenShare(t *testing.T) {
 	want := []mygo.IncomingShare{
 		{Subject: "Article Title", Text: "title", URL: "https://example.com", Files: []string{"/cache/shared/1/a.jpg", "/cache/shared/1/b.png"}},
 		{Text: "caption"},
+		{Subject: "Only Subject"},
 		{Files: []string{"/cache/shared/2/photo.jpg"}, FileErrors: []mygo.ShareFileError{{Name: "bad.jpg", Error: "permission denied"}}},
 	}
 	if !reflect.DeepEqual(got, want) || !slices.Equal(once, []string{"title"}) || !slices.Equal(files, []string{"/cache/shared/a b.txt"}) {

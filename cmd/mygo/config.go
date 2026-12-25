@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -417,7 +418,7 @@ type Android struct {
 	// "image/*"), delivered together with any shared text, URL and subject
 	// to mygo.App.OnOpenShare. Unlike fileAssociations, it adds no VIEW
 	// filter on Android and affects no other platform.
-	ReceiveSharedFiles []string `json:"receiveSharedFiles"`
+	ReceiveSharedFiles receiveSharedFiles `json:"receiveSharedFiles"`
 	// CleartextLocalhost lets the app's web views and requests reach
 	// localhost, 127.0.0.1 and ::1 over plain http, which Android refuses
 	// otherwise before Android 16: for a server of the app's own on the
@@ -481,6 +482,36 @@ type Android struct {
 	// Gradle configures the Gradle Wrapper the build runs, which downloads
 	// Gradle itself on its first build.
 	Gradle AndroidGradle `json:"gradle"`
+}
+
+// receiveSharedFiles is a list of MIME types for android.receiveSharedFiles.
+// Unlike a plain []string, unmarshaling rejects null elements explicitly
+// instead of silently turning them into empty strings.
+type receiveSharedFiles []string
+
+func (r *receiveSharedFiles) UnmarshalJSON(b []byte) error {
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		*r = nil
+		return nil
+	}
+	var raw []json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return fmt.Errorf("android.receiveSharedFiles: expected a list of MIME types: %w", err)
+	}
+	out := make(receiveSharedFiles, len(raw))
+	for i, elem := range raw {
+		trimmed := bytes.TrimSpace(elem)
+		if bytes.Equal(trimmed, []byte("null")) {
+			return fmt.Errorf("android.receiveSharedFiles[%d]: null is not a MIME type (type/subtype, as image/* or image/png, without parameters)", i)
+		}
+		var s string
+		if err := json.Unmarshal(trimmed, &s); err != nil {
+			return fmt.Errorf("android.receiveSharedFiles[%d]: %s is not a MIME type string", i, trimmed)
+		}
+		out[i] = s
+	}
+	*r = out
+	return nil
 }
 
 // AndroidGradle configures the Gradle Wrapper.

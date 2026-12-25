@@ -436,6 +436,7 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
             </intent-filter>
 `, xmlEscape(action), xmlEscape(mimeType))
 	}
+	var fileAssociationMIMEs []string
 	shareMIMEs := make(map[string]bool)
 	for _, fa := range c.FileAssociations {
 		if !fa.appliesTo("android") {
@@ -449,6 +450,7 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
 			continue
 		}
 		shareMIMEs[mimeType] = true
+		fileAssociationMIMEs = append(fileAssociationMIMEs, mimeType)
 		// File associations are also Android's share target declaration. Keep
 		// each action in its own filter so Android can match the same MIME type
 		// for opening one file and sharing one or many files.
@@ -459,7 +461,7 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
 	var receiveFileMIMEs []string
 	seenReceiveFiles := make(map[string]bool)
 	for _, mimeType := range c.Android.ReceiveSharedFiles {
-		if mimeType == "" || seenReceiveFiles[mimeType] {
+		if seenReceiveFiles[mimeType] {
 			continue
 		}
 		seenReceiveFiles[mimeType] = true
@@ -480,6 +482,12 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
             android:name="dev.mygo.receiveSharedFiles"
             android:value="%s" />
 `, xmlEscape(strings.Join(receiveFileMIMEs, ",")))
+	}
+	if len(fileAssociationMIMEs) > 0 {
+		fmt.Fprintf(&b, `        <meta-data
+            android:name="dev.mygo.fileAssociations"
+            android:value="%s" />
+`, xmlEscape(strings.Join(fileAssociationMIMEs, ",")))
 	}
 	if alias != "" {
 		fmt.Fprintf(&b, `        <activity-alias
