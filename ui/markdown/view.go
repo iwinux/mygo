@@ -24,6 +24,7 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo/internal/l10n"
+	"github.com/egoist/mygo/internal/text"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -1876,6 +1877,7 @@ func (st *viewState) syncList(r *blockRow, j int, base spanStyle) {
 				item.task.Set(ib.Task)
 			}
 		}
+		item.base = base
 		if ib.Task != parser.NoTask {
 			// The label is its first paragraph's plain text, kept
 			// until that paragraph changes, as syncPara keeps spans.
@@ -1938,7 +1940,11 @@ func (st *viewState) list(c *ui.Context, r *blockRow) {
 					item.number, item.task, item.label = ui.NewSignal(item.marker.number), ui.NewSignal(item.marker.task), ui.NewSignal(item.labelText)
 				}
 				item.el = ui.Row().Role(ui.RoleListItem).Style(style.Dynamic(func() style.Attr {
-					return style.Of(style.Align(style.Start), style.Padding(item.lookSig.Get().top, 0, 0, 0))
+					align := style.Start
+					if item.task.Get() != parser.NoTask && taskHasTextBaseline(item) {
+						align = style.Baseline
+					}
+					return style.Of(style.Align(align), style.Padding(item.lookSig.Get().top, 0, 0, 0))
 				}))
 			}
 			item.el.Children(func() {
@@ -1998,43 +2004,73 @@ func (st *viewState) marker(list, item *blockRow, ordered bool, marker byte, dep
 	})
 }
 
+// taskHasTextBaseline reports whether a task item's first child starts with a
+// line of text whose baseline its check box can align against, rather than an
+// image or container block whose baseline falls at its bottom.
+func taskHasTextBaseline(item *blockRow) bool {
+	kids := kidsSignal(item).Get()
+	if len(kids) == 0 {
+		return false
+	}
+	first := kids[0]
+	switch first.key.kind {
+	case parser.Paragraph:
+		if first.key.images {
+			return false
+		}
+		if first.key.split {
+			parts := first.parts.Get()
+			return len(parts) > 0 && !parts[0].images
+		}
+		return true
+	case parser.Heading:
+		return true
+	}
+	return false
+}
+
 // checkBox makes the check box of a task, which Options.OnTask makes a
 // control: it shows the state the source gives it.
 func (st *viewState) checkBox(item *blockRow) {
 	th := &st.th
 	size := th.em(0.95)
-	lineH := th.FontSize * th.LineHeight
+	fontSize := th.FontSize
+	if item.base.size > 0 {
+		fontSize = item.base.size
+	}
+	_, xHeight := st.c.TextSystem().Heights(text.Style{Family: th.Font, Size: fontSize})
 	checked := func() bool { return item.task.Get() == parser.Checked }
-	// The box itself sits below the room that centers it on the line.
-	ui.Column().Style(style.Padding(max(0, (lineH-size)/2-1), 0, 0, 0), style.NoShrink(true)).Children(func() {
-		cb := ui.Box().Style(style.Dynamic(func() style.Attr {
-			s := style.Of(style.Width(size), style.Height(size), style.Radius(max(3, size/5)), style.NoShrink(true))
-			if checked() {
-				s = style.Of(s, style.Background(th.Checkbox))
-			} else {
-				s = style.Of(s, style.BorderWidth(1.5), style.BorderColor(th.Muted))
-			}
-			return s
-		})).Role(ui.RoleCheckBox).Checked(checked).Label(item.label)
-		cb.Draw(func(p *ui.Painter, r ui.Rect) {
-			if item.task.Peek() != parser.Checked {
-				return
-			}
-			var path ui.Path
-			path.MoveTo(r.X+r.W*0.25, r.Y+r.H*0.52)
-			path.LineTo(r.X+r.W*0.43, r.Y+r.H*0.7)
-			path.LineTo(r.X+r.W*0.76, r.Y+r.H*0.32)
-			p.StrokePath(&path, max(1.5, r.W/9), style.RGB(255, 255, 255))
-		})
-		ui.Watch(checked, func(bool, bool) { cb.Repaint() })
-		if onTask := st.o.OnTask; onTask != nil {
-			// A control, which asks the app for the other state: the
-			// source decides what it shows.
-			cb.Focusable().OnClick(func() { onTask(lineAt(st.doc.Source(), item.key.start), item.task.Peek() != parser.Checked) })
+	// Centre the box on the first line's lowercase letters (its laid-out
+	// baseline less half the x-height), as CSS vertical-align: middle: the
+	// row aligns by baseline, so declaring the box's baseline at its centre
+	// plus half the x-height puts its centre at baseline - xHeight/2.
+	cb := ui.Box().Style(style.Dynamic(func() style.Attr {
+		s := style.Of(style.Width(size), style.Height(size), style.Radius(max(3, size/5)), style.NoShrink(true))
+		if checked() {
+			s = style.Of(s, style.Background(th.Checkbox))
 		} else {
-			cb.ReadOnly(true)
+			s = style.Of(s, style.BorderWidth(1.5), style.BorderColor(th.Muted))
 		}
+		return s
+	})).Role(ui.RoleCheckBox).Checked(checked).Label(item.label).Baseline(size/2 + xHeight/2)
+	cb.Draw(func(p *ui.Painter, r ui.Rect) {
+		if item.task.Peek() != parser.Checked {
+			return
+		}
+		var path ui.Path
+		path.MoveTo(r.X+r.W*0.25, r.Y+r.H*0.52)
+		path.LineTo(r.X+r.W*0.43, r.Y+r.H*0.7)
+		path.LineTo(r.X+r.W*0.76, r.Y+r.H*0.32)
+		p.StrokePath(&path, max(1.5, r.W/9), style.RGB(255, 255, 255))
 	})
+	ui.Watch(checked, func(bool, bool) { cb.Repaint() })
+	if onTask := st.o.OnTask; onTask != nil {
+		// A control, which asks the app for the other state: the
+		// source decides what it shows.
+		cb.Focusable().OnClick(func() { onTask(lineAt(st.doc.Source(), item.key.start), item.task.Peek() != parser.Checked) })
+	} else {
+		cb.ReadOnly(true)
+	}
 }
 
 // lineAt returns the line of src that byte off is on, from 1. Lines end
