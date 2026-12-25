@@ -106,12 +106,32 @@ func TestParseAndroidFontFamilies(t *testing.T) {
 		t.Errorf("fonts_customization.xml names = %v, want %v", gotCustom, wantCustom)
 	}
 
+	gotBOM, err := parseAndroidFontFamilies(append([]byte{0xEF, 0xBB, 0xBF}, []byte(sampleAndroidFontsXML)...))
+	if err != nil {
+		t.Fatalf("parseAndroidFontFamilies(UTF-8 BOM + fonts.xml): %v", err)
+	}
+	if !slices.Equal(gotBOM, want) {
+		t.Errorf("UTF-8 BOM fonts.xml names = %v, want %v", gotBOM, want)
+	}
+
+	gotBOMWhitespace, err := parseAndroidFontFamilies([]byte("\xef\xbb\xbf \t\n<familyset><family name=\"sans-serif\"/></familyset>\n "))
+	if err != nil {
+		t.Fatalf("parseAndroidFontFamilies(UTF-8 BOM + whitespace): %v", err)
+	}
+	if !slices.Equal(gotBOMWhitespace, []string{"sans-serif"}) {
+		t.Errorf("UTF-8 BOM + whitespace names = %v, want [sans-serif]", gotBOMWhitespace)
+	}
+
 	for _, bad := range []struct {
 		name string
 		data string
 	}{
 		{"empty", ""},
+		{"bom only", "\xef\xbb\xbf"},
 		{"plain text", "not xml"},
+		{"leading text", `junk<familyset><family name="sans-serif"/></familyset>`},
+		{"bom with leading text", "\xef\xbb\xbfjunk<familyset><family name=\"sans-serif\"/></familyset>"},
+		{"trailing text", `<familyset><family name="sans-serif"/></familyset>trailing`},
 		{"unclosed tag", `<familyset><family name="sans-serif">`},
 		{"syntax error", `<familyset><family name=sans-serif/></familyset>`},
 	} {
