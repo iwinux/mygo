@@ -64,6 +64,24 @@ func TestPageDevTools(t *testing.T) {
 		t.Error("CloseDevTools left the inspector open")
 	}
 
+	// Window's DevTools methods delegate to the page for a web window.
+	w.OpenDevTools()
+	if !w.IsDevToolsOpened() || !p.IsDevToolsOpened() {
+		t.Error("Window.OpenDevTools left the web inspector closed")
+	}
+	w.ToggleDevTools()
+	if w.IsDevToolsOpened() {
+		t.Error("Window.ToggleDevTools left an open web inspector open")
+	}
+	w.ToggleDevTools()
+	if !w.IsDevToolsOpened() {
+		t.Error("Window.ToggleDevTools left a closed web inspector closed")
+	}
+	w.CloseDevTools()
+	if w.IsDevToolsOpened() {
+		t.Error("Window.CloseDevTools left the web inspector open")
+	}
+
 	// The page's print dialog is the backend's to show.
 	p.Print()
 }

@@ -135,9 +135,13 @@ type Conn struct {
 	LocaleChanged func()
 	// Capture renders the content as it is now into premultiplied RGBA.
 	Capture func() (width, height int, rgba []byte)
-	// ToggleDevTools opens or closes the content's inspector, for the
-	// Toggle Developer Tools menu item, when DevTools is set.
-	ToggleDevTools func()
+	// OpenDevTools, CloseDevTools, ToggleDevTools and IsDevToolsOpened
+	// control the content's inspector, when DevTools is set and the
+	// inspector is built in.
+	OpenDevTools     func()
+	CloseDevTools    func()
+	ToggleDevTools   func()
+	IsDevToolsOpened func() bool
 	// Detach is called once the window is closed.
 	Detach func()
 }

@@ -212,7 +212,10 @@ func attachInspector(h *windowHost) {
 		return
 	}
 	in := newInspector(h.e)
+	h.conn.OpenDevTools = func() { h.e.handle(in.show) }
+	h.conn.CloseDevTools = func() { h.e.handle(in.close) }
 	h.conn.ToggleDevTools = func() { h.e.handle(in.toggle) }
+	h.conn.IsDevToolsOpened = func() bool { return in.open }
 	if reactive.UntrackedRead == nil {
 		reactive.UntrackedRead = inspectUntracked
 	}
