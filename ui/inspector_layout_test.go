@@ -4,9 +4,11 @@ package ui
 
 import (
 	"image/color"
+	"math"
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/internal/scene"
 	"github.com/egoist/mygo/style"
 )
 
@@ -263,5 +265,101 @@ func TestInspectorClosingDropsLayouts(t *testing.T) {
 	openInspector(tt, in)
 	if len(in.layoutOn) != 0 {
 		t.Errorf("opened again, layouts show: %v", in.layoutOn)
+	}
+}
+
+func TestInspectorDrawsTextBaselinesAndXHeights(t *testing.T) {
+	var boxEl, textEl Element
+	tt, in := inspected(func() {
+		Column().Style(style.Padding(20), style.Gap(10)).Children(func() {
+			boxEl = Box().Key("box").Style(style.Width(80), style.Height(30))
+			textEl = Text("First line\nSecond line").Key("txt").Style(
+				style.FontSize(18),
+				style.Padding(6, 10, 4, 12),
+			)
+		})
+	})
+	openInspector(tt, in)
+
+	l := tt.e.tcache[textEl.id].l
+	if l == nil || len(l.Lines) != 2 {
+		t.Fatalf("expected 2 laid-out lines, got layout=%v", l)
+	}
+	r := tt.e.absRect(textEl.id)
+	left, top, _, _ := tt.e.style(textEl.id).edges()
+	ox, oy := r.X+left, r.Y+top
+	_, xh := tt.e.text.Heights(l.Params.Style)
+	if xh <= 0 {
+		t.Fatalf("expected positive x-height, got %v", xh)
+	}
+
+	collectLines := func(c style.Color) []scene.Rect {
+		want := sceneColor(c)
+		var out []scene.Rect
+		for _, op := range tt.h.last.Ops {
+			if op.Kind == scene.OpFill && op.Color == want {
+				out = append(out, op.Rect)
+			}
+		}
+		return out
+	}
+
+	assertNear := func(name string, got, want float32) {
+		t.Helper()
+		if d := math.Abs(float64(got - want)); d > 0.5 {
+			t.Errorf("%s = %v, want %v (diff %v > 0.5 DIP)", name, got, want, d)
+		}
+	}
+
+	checkOverlay := func(label string) {
+		t.Helper()
+		baseOps := collectLines(inspBaseline)
+		xhOps := collectLines(inspXHeight)
+		if len(baseOps) != 2 || len(xhOps) != 2 {
+			t.Fatalf("%s: got %d baseline ops and %d x-height ops, want 2 each", label, len(baseOps), len(xhOps))
+		}
+		for i, ln := range l.Lines {
+			wantX0 := ox + ln.X
+			wantX1 := ox + ln.X + ln.Width
+			wantBase := oy + ln.Baseline
+			wantXH := oy + ln.Baseline - xh
+
+			b := baseOps[i]
+			assertNear(label+" baseline x0", b.X, wantX0)
+			assertNear(label+" baseline x1", b.X+b.W, wantX1)
+			assertNear(label+" baseline y", b.Y+b.H/2, wantBase)
+
+			x := xhOps[i]
+			assertNear(label+" x-height x0", x.X, wantX0)
+			assertNear(label+" x-height x1", x.X+x.W, wantX1)
+			assertNear(label+" x-height y", x.Y+x.H/2, wantXH)
+		}
+	}
+
+	// Highlighting via hover draws both lines' baselines and x-heights without shaping anew.
+	shapedBefore := tt.e.stats.Shaped
+	handle(func() { in.hover(textEl.id) })
+	tt.Frame()
+	if tt.e.stats.Shaped != shapedBefore {
+		t.Errorf("highlighting reshaped text: before=%d after=%d", shapedBefore, tt.e.stats.Shaped)
+	}
+	checkOverlay("hover")
+
+	// Choosing/picking the text element (as on a phone without hover) keeps them drawn.
+	handle(func() {
+		in.hover(0)
+		in.choose(textEl.id)
+	})
+	tt.Frame()
+	checkOverlay("selected")
+
+	// Highlighting a non-text box draws no text lines.
+	handle(func() {
+		in.choose(boxEl.id)
+		in.hover(boxEl.id)
+	})
+	tt.Frame()
+	if len(collectLines(inspBaseline)) != 0 || len(collectLines(inspXHeight)) != 0 {
+		t.Errorf("non-text box drew text lines: base=%d xh=%d", len(collectLines(inspBaseline)), len(collectLines(inspXHeight)))
 	}
 }

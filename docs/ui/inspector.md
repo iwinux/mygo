@@ -46,7 +46,8 @@ popovers, menus drawn in the window) follow the view's root as
 
 - Hovering a row highlights its element over the content, as Chrome does:
   its content in blue, padding in green and border in yellow, with its
-  size.
+  size. For a text element, the overlay also draws each laid-out line's
+  baseline in red and x-height in teal across the line's width.
 - Clicking a row chooses its element; Up and Down move the choice, Left
   closes the element chosen or goes to the one around it, and Right opens
   it or goes into it. The breadcrumbs above its style choose an element of
