@@ -14,20 +14,23 @@ import (
 // What the inspector paints over the content, in a layer of its own that
 // takes no input (inspector.go): the element under the pointer in the
 // tree or picked, as Chrome does, its content in blue, its padding in
-// green and its border in yellow, with a label of its size; the element
-// chosen outlined; and the layouts of the containers whose badge is on:
-// their padding, the boxes of their children and the room between them
-// hatched.
+// green and its border in yellow, with a label of its size (and for text
+// elements, each laid-out line's baseline in red and x-height in teal);
+// the element chosen outlined; and the layouts of the containers whose
+// badge is on: their padding, the boxes of their children and the room
+// between them hatched.
 
 // The colors of the overlay.
 var (
-	inspContent = style.RGBA(111, 168, 220, 0.55)
-	inspPadding = style.RGBA(147, 196, 125, 0.55)
-	inspBorder  = style.RGBA(255, 229, 153, 0.66)
-	inspOutline = style.RGBA(26, 115, 232, 1)
-	inspGap     = style.RGBA(168, 85, 247, 0.28)
-	inspGapLine = style.RGBA(168, 85, 247, 0.85)
-	inspLabelBg = style.RGBA(32, 33, 36, 0.92)
+	inspContent  = style.RGBA(111, 168, 220, 0.55)
+	inspPadding  = style.RGBA(147, 196, 125, 0.55)
+	inspBorder   = style.RGBA(255, 229, 153, 0.66)
+	inspOutline  = style.RGBA(26, 115, 232, 1)
+	inspBaseline = style.RGBA(220, 38, 38, 0.95)
+	inspXHeight  = style.RGBA(13, 148, 136, 0.95)
+	inspGap      = style.RGBA(168, 85, 247, 0.28)
+	inspGapLine  = style.RGBA(168, 85, 247, 0.85)
+	inspLabelBg  = style.RGBA(32, 33, 36, 0.92)
 )
 
 // showsBox reports whether id is in the window with a box to outline.
@@ -47,10 +50,16 @@ func (in *inspector) litPrint() string {
 	if in.hovered != 0 && in.showsBox(in.hovered, in.hovGen) {
 		box(in.hovered)
 		fmt.Fprint(&b, e.style(in.hovered).Padding, e.style(in.hovered).BorderWidth)
+		for _, ln := range in.textLines(in.hovered) {
+			fmt.Fprint(&b, ln)
+		}
 	}
 	b.WriteByte('|')
 	if id := in.selected(); id != 0 && in.showsBox(id, e.n(id).gen) {
 		box(id)
+		for _, ln := range in.textLines(id) {
+			fmt.Fprint(&b, ln)
+		}
 	}
 	b.WriteByte('|')
 	for id := range in.layoutOn {
@@ -80,9 +89,11 @@ func (in *inspector) paintOverlay(p *Painter, _ Rect) {
 		}
 		if id := in.selected(); id != 0 && in.showsBox(id, e.n(id).gen) && id != in.hovered {
 			p.Border(e.absRect(id), inspOutline, 1, 0)
+			in.paintTextLines(p, id)
 		}
 		if in.hovered != 0 && in.showsBox(in.hovered, in.hovGen) {
 			in.paintBoxes(p, in.hovered)
+			in.paintTextLines(p, in.hovered)
 			in.paintLabel(p, in.hovered)
 		}
 	})
@@ -119,6 +130,53 @@ func (in *inspector) paintBoxes(p *Painter, id nodeID) {
 	ring(p, r, pb, inspBorder)
 	ring(p, pb, cb, inspPadding)
 	p.Fill(cb, inspContent, 0)
+}
+
+// inspTextLine holds a laid-out text line's horizontal span and vertical
+// baseline and x-height positions in window DIPs.
+type inspTextLine struct {
+	x0, x1, baseline, xHeight float32
+}
+
+// textLines returns the baseline and x-height guides of a text element from
+// its cached layout, without laying the text out again.
+func (in *inspector) textLines(id nodeID) []inspTextLine {
+	e := in.e
+	if e.n(id).kind != kindText || int(id) >= len(e.tcache) {
+		return nil
+	}
+	tc := &e.tcache[id]
+	if !tc.ok || tc.l == nil || len(tc.l.Lines) == 0 {
+		return nil
+	}
+	r := e.absRect(id)
+	left, top, _, _ := e.style(id).edges()
+	ox, oy := r.X+left, r.Y+top
+	_, xh := e.text.Heights(tc.l.Params.Style)
+	out := make([]inspTextLine, 0, len(tc.l.Lines))
+	for i := range tc.l.Lines {
+		ln := &tc.l.Lines[i]
+		if ln.Width <= 0 {
+			continue
+		}
+		by := oy + ln.Baseline
+		out = append(out, inspTextLine{
+			x0:       ox + ln.X,
+			x1:       ox + ln.X + ln.Width,
+			baseline: by,
+			xHeight:  by - xh,
+		})
+	}
+	return out
+}
+
+// paintTextLines paints each laid-out line's baseline and x-height across the
+// line's width for a highlighted text element.
+func (in *inspector) paintTextLines(p *Painter, id nodeID) {
+	for _, ln := range in.textLines(id) {
+		p.Line(ln.x0, ln.baseline, ln.x1, ln.baseline, 1, inspBaseline)
+		p.Line(ln.x0, ln.xHeight, ln.x1, ln.xHeight, 1, inspXHeight)
+	}
 }
 
 // paintLabel paints the tag and size of id beside it.

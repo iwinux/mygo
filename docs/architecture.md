@@ -4584,8 +4584,10 @@ closed window is retained.
   pointer while picking) and after (`handled`), frames as they start
   (`frameStart`, which docks the panel: the view and its layers lay out
   `engine.dock` narrower, `layerWidth`), once laid out (`laidOut`, which
-  repaints the overlay when what it outlines moved) and once presented
-  (`frameEnd`), styles as they are set (`styled`: the Styles tab's edits,
+  repaints the overlay when what it outlines moved; for highlighted text
+  elements, the overlay also draws each laid-out line's baseline and
+  x-height from its cached `text.Layout` and font heights) and once
+  presented (`frameEnd`), styles as they are set (`styled`: the Styles tab's edits,
   kept by element and applied over what the view sets, so they outlast
   bindings) and resolved (`forced` states). The panel and the overlay are
   layers of the window's own engine (`layerWindow`, `layerTop`), whose
