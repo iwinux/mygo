@@ -2444,12 +2444,16 @@ object Event {
         w.int(player)
         return w.toByteArray()
     }
-    /** text or a link shared with the app on Android */
-    @JvmStatic fun openShare(text: String, url: String): ByteArray {
+    /** text, a link or files shared with the app on Android */
+    @JvmStatic fun openShare(subject: String, text: String, url: String, files: List<String>, fileErrorNames: List<String>, fileErrorMessages: List<String>): ByteArray {
         val w = WireWriter()
         w.uvarint(70)
+        w.string(subject)
         w.string(text)
         w.string(url)
+        w.strings(files)
+        w.strings(fileErrorNames)
+        w.strings(fileErrorMessages)
         return w.toByteArray()
     }
     /** the user tapped the back button of the screen with Key and PreventPop on iOS */

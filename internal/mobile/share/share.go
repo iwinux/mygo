@@ -9,13 +9,46 @@ import (
 
 var handler atomic.Pointer[func([]byte)]
 
+// FileError describes a shared file that could not be copied.
+type FileError struct {
+	Name  string
+	Error string
+}
+
+// Event is the decoded payload of a wire.OpenShareEvent.
+type Event struct {
+	Subject    string
+	Text       string
+	URL        string
+	Files      []string
+	FileErrors []FileError
+}
+
 // Listen registers the decoder before the app or its host needs to be ready.
 // Apps that never listen don't link the decoder.
-func Listen(fn func(text, url string)) {
+func Listen(fn func(Event)) {
 	handle := func(buf []byte) {
 		var e wire.OpenShareEvent
 		e.Decode(&wire.Reader{Buf: buf})
-		fn(e.Text, e.URL)
+		var fileErrors []FileError
+		if n := max(len(e.FileErrorNames), len(e.FileErrorMessages)); n > 0 {
+			fileErrors = make([]FileError, n)
+			for i := range n {
+				if i < len(e.FileErrorNames) {
+					fileErrors[i].Name = e.FileErrorNames[i]
+				}
+				if i < len(e.FileErrorMessages) {
+					fileErrors[i].Error = e.FileErrorMessages[i]
+				}
+			}
+		}
+		fn(Event{
+			Subject:    e.Subject,
+			Text:       e.Text,
+			URL:        e.URL,
+			Files:      e.Files,
+			FileErrors: fileErrors,
+		})
 	}
 	handler.Store(&handle)
 }

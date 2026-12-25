@@ -252,24 +252,34 @@ document-based apps do from [documents](documents.md).
 ## Shared text on Android
 
 Set `android.receiveSharedText` to `true` in [the configuration](configuration.md)
-to appear in the Share sheet for plain text and links. This works without
-`fileAssociations`. Register before `Run` to receive the share that starts the app.
+to appear in the Share sheet for plain text and links, or set
+`android.receiveSharedFiles` to MIME types such as `["image/*"]` to receive
+shared files in the same event (without adding a `VIEW` filter or affecting
+other platforms). This works without `fileAssociations`. Register before `Run`
+to receive the share that starts the app.
 
 ```go
 mygo.App.OnOpenShare(func(s mygo.IncomingShare) {
-	fmt.Println(s.Text, s.URL)
+	fmt.Println(s.Subject, s.Text, s.URL, s.Files, s.FileErrors)
 })
 ```
 
-MyGo reads `EXTRA_TEXT` (one value or a list) before the items in `ClipData`.
-Within a share, each distinct nonblank text triggers one callback, in order.
-`Text` keeps the original spacing.
+`Subject` holds `EXTRA_SUBJECT`, falling back to `EXTRA_TITLE`, trimmed of
+surrounding space. MyGo reads `EXTRA_TEXT` (one value or a list) before the
+items in `ClipData`. Within a share, each distinct nonblank text triggers one
+callback, in order. `Text` keeps the original spacing.
 
 `URL` holds an HTTP or HTTPS link. With one text, MyGo pairs it with the
 first valid link in the intent data or `ClipData`. With several texts, it
 keeps links with their own items. A whole URL in `Text` also fills an
 empty `URL`. Any remaining distinct links arrive with empty `Text`.
-Shared links do not trigger `OnOpenURL`. Files still reach `OnOpenFile`
+Shared links do not trigger `OnOpenURL`.
+
+Files matching `android.receiveSharedFiles` are copied into a per-share cache
+directory and delivered once in `Files` alongside any text, link and subject
+(or by themselves when a share has no text). Any matching file that cannot be
+copied is reported in `FileErrors` with its display name and error rather than
+being dropped. Files shared through `fileAssociations` still reach `OnOpenFile`
 separately.
 
 ## Recent documents

@@ -65,6 +65,13 @@ func TestMobileConfigValidate(t *testing.T) {
 		`{"android": {"tvBanner": "banner.jpg"}}`:                                 "tvBanner",
 		`{"android": {"gradle": {"mirror": "mirrors.example.com/gradle"}}}`:       "gradle.mirror",
 		`{"android": {"gradle": {"networkTimeout": -1}}}`:                         "gradle.networkTimeout",
+		`{"android": {"receiveSharedFiles": [""]}}`:                               "receiveSharedFiles",
+		`{"android": {"receiveSharedFiles": ["image"]}}`:                          "receiveSharedFiles",
+		`{"android": {"receiveSharedFiles": ["image/"]}}`:                         "receiveSharedFiles",
+		`{"android": {"receiveSharedFiles": ["*/png"]}}`:                          "receiveSharedFiles",
+		`{"android": {"receiveSharedFiles": ["image/p*"]}}`:                       "receiveSharedFiles",
+		`{"android": {"receiveSharedFiles": ["image/png; charset=utf-8"]}}`:       "receiveSharedFiles",
+		`{"android": {"receiveSharedFiles": ["image/png, text/plain"]}}`:          "receiveSharedFiles",
 	} {
 		dir := t.TempDir()
 		writeBytes(t, filepath.Join(dir, jsonConfig), []byte(config))
@@ -77,6 +84,7 @@ func TestMobileConfigValidate(t *testing.T) {
 		"ios": {"associatedDomains": ["example.com", "webcredentials:example.com", "applinks:*.example.com?mode=developer"],
 			"launchScreen": {"background": "#102030"}, "backgroundModes": ["audio"]},
 		"android": {"appLinks": ["example.com", "*.example.org", "example.net/s", "example.net/open/app"], "splash": "#fff", "launcherAlias": "com.example.old.MainActivity", "tvBanner": "tv.png", "cleartextLocalhost": true,
+			"receiveSharedFiles": ["image/*", "IMAGE/PNG", "*/*"],
 			"gradle": {"mirror": "https://mirrors.example.com/gradle/", "networkTimeout": 60000},
 			"adaptiveIcon": {"foreground": "fg.png", "background": "#102030"}}
 	}`))
@@ -377,6 +385,64 @@ func TestAndroidManifestReceiveSharedText(t *testing.T) {
 		if got := strings.Count(m, want); got != 1 {
 			t.Errorf("%s filters = %d, want 1\n%s", action, got, m)
 		}
+	}
+	if strings.Contains(m, "dev.mygo.receiveSharedFiles") {
+		t.Errorf("unexpected receiveSharedFiles metadata without config:\n%s", m)
+	}
+}
+
+// android.receiveSharedFiles registers SEND and SEND_MULTIPLE filters only
+// (no VIEW filter), records its MIME types in manifest metadata, normalizes
+// and deduplicates values, and affects no other platform.
+func TestAndroidManifestReceiveSharedFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeBytes(t, filepath.Join(dir, jsonConfig), []byte(`{
+		"name": "Notes",
+		"identifier": "com.example.notes",
+		"android": {
+			"receiveSharedText": true,
+			"receiveSharedFiles": ["IMAGE/*", "image/*", "application/pdf"]
+		}
+	}`))
+	c, err := loadConfig(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(c.Android.ReceiveSharedFiles, []string{"image/*", "image/*", "application/pdf"}) {
+		t.Fatalf("normalized receiveSharedFiles = %q", c.Android.ReceiveSharedFiles)
+	}
+	m := string(androidManifest(c, nil))
+	if strings.Contains(m, "android.intent.action.VIEW") {
+		t.Fatalf("receiveSharedFiles must not add a VIEW filter:\n%s", m)
+	}
+	// text/plain (SEND) + image/* (SEND, SEND_MULTIPLE) + application/pdf (SEND, SEND_MULTIPLE)
+	if got := strings.Count(m, `android:name="android.intent.action.SEND"`); got != 3 {
+		t.Errorf("SEND filters = %d, want 3\n%s", got, m)
+	}
+	if got := strings.Count(m, `android:name="android.intent.action.SEND_MULTIPLE"`); got != 2 {
+		t.Errorf("SEND_MULTIPLE filters = %d, want 2\n%s", got, m)
+	}
+	if got := strings.Count(m, `android:mimeType="image/*"`); got != 2 {
+		t.Errorf("image/* filters = %d, want 2\n%s", got, m)
+	}
+	if !strings.Contains(m, `android:name="dev.mygo.receiveSharedFiles"`) ||
+		!strings.Contains(m, `android:value="image/*,application/pdf"`) {
+		t.Errorf("missing or wrong receiveSharedFiles metadata:\n%s", m)
+	}
+	// Does not affect macOS Info.plist.
+	if plist := string(infoPlist(c, "Notes", "", "")); strings.Contains(plist, "CFBundleDocumentTypes") || strings.Contains(plist, "image") {
+		t.Errorf("macOS Info.plist affected by android.receiveSharedFiles:\n%s", plist)
+	}
+
+	// Overlapping with fileAssociations keeps VIEW from fileAssociations
+	// without duplicating SEND/SEND_MULTIPLE, while keeping metadata.
+	c.FileAssociations = []FileAssociation{{Ext: []string{"pdf"}, MimeType: "application/pdf"}}
+	m = string(androidManifest(c, nil))
+	if got := strings.Count(m, `android:mimeType="application/pdf"`); got != 3 {
+		t.Errorf("overlapping application/pdf filters = %d, want 3 (VIEW, SEND, SEND_MULTIPLE)\n%s", got, m)
+	}
+	if !strings.Contains(m, `android:value="image/*,application/pdf"`) {
+		t.Errorf("metadata dropped overlapping MIME type:\n%s", m)
 	}
 }
 

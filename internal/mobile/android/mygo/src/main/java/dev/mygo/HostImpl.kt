@@ -250,6 +250,23 @@ object HostImpl : HostCalls {
         drew = shown.isNotEmpty() && shown.all { it is WebWindow && it.pageShown }
     }
 
+    private val receiveSharedFiles: List<String> by lazy {
+        try {
+            val info = if (Build.VERSION.SDK_INT >= 33) {
+                app.packageManager.getApplicationInfo(
+                    app.packageName,
+                    PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                app.packageManager.getApplicationInfo(app.packageName, PackageManager.GET_META_DATA)
+            }
+            parseMimePatterns(info.metaData?.getString("dev.mygo.receiveSharedFiles"))
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     /** Opens a launch or share intent, copying provider-backed files first. */
     fun openIntent(intent: Intent) {
         when (intent.action) {
@@ -261,7 +278,6 @@ object HostImpl : HostCalls {
                 }
             }
             Intent.ACTION_SEND -> {
-                openSharedText(intent)
                 val uri = if (Build.VERSION.SDK_INT >= 33) {
                     intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 } else {
@@ -269,10 +285,9 @@ object HostImpl : HostCalls {
                     intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
                 }
                 val uris = if (uri != null) listOf(uri) else clipDataUris(intent)
-                if (uris.isNotEmpty()) openFilesFromUris(uris)
+                openShareIntent(intent, uris)
             }
             Intent.ACTION_SEND_MULTIPLE -> {
-                openSharedText(intent)
                 val uris = if (Build.VERSION.SDK_INT >= 33) {
                     intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 } else {
@@ -280,14 +295,12 @@ object HostImpl : HostCalls {
                     intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
                 }
                 val files = uris?.let(::uniqueUris)?.takeIf { it.isNotEmpty() } ?: clipDataUris(intent)
-                if (files.isNotEmpty()) openFilesFromUris(files)
+                openShareIntent(intent, files)
             }
         }
     }
 
-    // A caption can accompany files. Send it once, independently of the
-    // copies, even if none of the provider's files can be read.
-    private fun openSharedText(intent: Intent) {
+    private fun openShareIntent(intent: Intent, uris: List<Uri>) {
         // EXTRA_TEXT can be a CharSequence or a list for SEND_MULTIPLE.
         @Suppress("DEPRECATION")
         val share = SharedText(intent.extras?.get(Intent.EXTRA_TEXT), intent.data?.toString())
@@ -297,7 +310,117 @@ object HostImpl : HostCalls {
                 share.add(item.text, item.uri?.toString())
             }
         }
-        share.send { text, link -> Go.send(Event.openShare(text, link)) }
+        val subject = shareSubject(
+            intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT),
+            intent.getCharSequenceExtra(Intent.EXTRA_TITLE),
+        )
+        val fileUris = uris.filter(::isFileUri)
+        val patterns = receiveSharedFiles
+        if (patterns.isEmpty() || fileUris.isEmpty()) {
+            sendShare(share, subject)
+            if (fileUris.isNotEmpty()) openFilesFromUris(fileUris)
+            return
+        }
+        val intentType = intent.type
+        Thread {
+            val matched = ArrayList<Uri>()
+            val other = ArrayList<Uri>()
+            for (uri in fileUris) {
+                if (matchesAnyMime(patterns, resolveShareMime(uri, intentType))) {
+                    matched.add(uri)
+                } else {
+                    other.add(uri)
+                }
+            }
+            if (matched.isNotEmpty()) {
+                val dir = File(app.cacheDir, "shared/${System.nanoTime()}")
+                val copied = copySharedFiles(matched, ::safeDisplayName) { uri, name ->
+                    copySharedFile(uri, name, dir)
+                }
+                sendShare(share, subject, copied.files, copied.errors)
+            } else {
+                sendShare(share, subject)
+            }
+            if (other.isNotEmpty()) copyAndOpenFiles(other)
+        }.start()
+    }
+
+    private fun sendShare(
+        share: SharedText,
+        subject: String,
+        files: List<String> = emptyList(),
+        fileErrors: List<ShareFileError> = emptyList(),
+    ) {
+        share.send(subject, files, fileErrors) { p ->
+            Go.send(
+                Event.openShare(
+                    p.subject,
+                    p.text,
+                    p.url,
+                    p.files,
+                    p.fileErrors.map { it.name },
+                    p.fileErrors.map { it.error },
+                ),
+            )
+        }
+    }
+
+    private fun isFileUri(uri: Uri): Boolean {
+        val scheme = uri.scheme?.lowercase(Locale.ROOT)
+        return scheme == "content" || scheme == "file"
+    }
+
+    private fun resolveShareMime(uri: Uri, intentType: String?): String? {
+        val fromProvider = if (uri.scheme.equals("content", true)) {
+            try {
+                app.contentResolver.getType(uri)
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
+        }
+        val providerNorm = normalizeMime(fromProvider)
+        if (providerNorm != null && providerNorm != ("*" to "*") && providerNorm != ("application" to "octet-stream")) {
+            return fromProvider
+        }
+        val name = safeDisplayName(uri)
+        val dot = name.lastIndexOf('.')
+        val fromExt = if (dot > 0 && dot < name.length - 1) {
+            val ext = name.substring(dot + 1).lowercase(Locale.ROOT)
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        } else {
+            null
+        }
+        return chooseShareMime(fromProvider, fromExt, intentType)
+    }
+
+    private fun safeDisplayName(uri: Uri): String {
+        val fromQuery = try {
+            if (uri.scheme.equals("content", true)) displayName(uri) else null
+        } catch (_: Exception) {
+            null
+        }
+        return safeName(fromQuery ?: uri.lastPathSegment, "file")
+    }
+
+    private fun copySharedFile(uri: Uri, name: String, dir: File): String {
+        val input = when (uri.scheme?.lowercase(Locale.ROOT)) {
+            "content" -> app.contentResolver.openInputStream(uri) ?: throw IOException("cannot open $uri")
+            "file" -> {
+                val path = uri.path?.takeIf { it.isNotEmpty() } ?: throw IOException("missing file path")
+                File(path).inputStream()
+            }
+            else -> throw IOException("unsupported URI scheme: ${uri.scheme}")
+        }
+        val f = uniqueFile(dir, name)
+        try {
+            input.use { source -> f.outputStream().use { source.copyTo(it) } }
+            return f.absolutePath
+        } catch (e: Exception) {
+            f.delete()
+            throw e
+        }
     }
 
     private fun clipDataUris(intent: Intent): List<Uri> {
@@ -327,21 +450,23 @@ object HostImpl : HostCalls {
      * own, so files keep their names.
      */
     private fun openFilesFromUris(uris: List<Uri>) {
-        Thread {
-            val dir = File(app.cacheDir, "shared/${System.nanoTime()}")
-            val paths = uris.mapNotNull { uri ->
-                when (uri.scheme?.lowercase(Locale.ROOT)) {
-                    "file" -> uri.path
-                    "content" -> try {
-                        copyToFile(uri, dir).absolutePath
-                    } catch (_: Exception) {
-                        null
-                    }
-                    else -> null
+        Thread { copyAndOpenFiles(uris) }.start()
+    }
+
+    private fun copyAndOpenFiles(uris: List<Uri>) {
+        val dir = File(app.cacheDir, "shared/${System.nanoTime()}")
+        val paths = uris.mapNotNull { uri ->
+            when (uri.scheme?.lowercase(Locale.ROOT)) {
+                "file" -> uri.path
+                "content" -> try {
+                    copyToFile(uri, dir).absolutePath
+                } catch (_: Exception) {
+                    null
                 }
+                else -> null
             }
-            if (paths.isNotEmpty()) Go.send(Event.openURLs(paths.map { Uri.fromFile(File(it)).toString() }))
-        }.start()
+        }
+        if (paths.isNotEmpty()) Go.send(Event.openURLs(paths.map { Uri.fromFile(File(it)).toString() }))
     }
 
     /** Go presented its first frame on a window's surface, as it was made or made anew. */

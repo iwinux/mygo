@@ -2641,12 +2641,16 @@ public enum Event {
         w.int(player)
         return w.buf
     }
-    /// text or a link shared with the app on Android
-    public static func openShare(text: String, url: String) -> [UInt8] {
+    /// text, a link or files shared with the app on Android
+    public static func openShare(subject: String, text: String, url: String, files: [String], fileErrorNames: [String], fileErrorMessages: [String]) -> [UInt8] {
         var w = WireWriter()
         w.uvarint(70)
+        w.string(subject)
         w.string(text)
         w.string(url)
+        w.strings(files)
+        w.strings(fileErrorNames)
+        w.strings(fileErrorMessages)
         return w.buf
     }
     /// the user tapped the back button of the screen with Key and PreventPop on iOS

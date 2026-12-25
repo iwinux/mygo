@@ -183,6 +183,7 @@ export default defineConfig({
 | `keyAlias` | | 上传密钥在密钥库中的别名 |
 | `appLinks` | | 应用打开其链接的域名，如 `example.com`，或域名加应用只打开的那一个路径，如 `example.com/s` |
 | `receiveSharedText` | `false` | 让应用出现在 Android 的纯文本和链接（`text/plain`）分享面板中，由 [`App.OnOpenShare`](app.md#在-android-上接收分享的文本) 接收 |
+| `receiveSharedFiles` | | 让应用出现在 Android 分享面板中的文件 MIME 类型（如 `image/*`，仅注册 `ACTION_SEND` 和 `ACTION_SEND_MULTIPLE`，不注册 `VIEW`）；匹配的分享文件会先复制，再与文本、链接和主题一起在同一次 [`App.OnOpenShare`](app.md#在-android-上接收分享的文本) 事件中送达 |
 | `adaptiveIcon` | | 启动器的分层图标：`foreground`，一个正方形 PNG，以及 `background`，一种颜色 |
 | `splash` | 主题的颜色 | 应用启动时显示的颜色，如 `#102030` |
 | `splashDark` | `splash` | 系统处于深色模式时，应用启动时显示的颜色 |

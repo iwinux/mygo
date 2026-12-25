@@ -3251,15 +3251,23 @@ func (m *PictureInPictureRestoreEvent) Decode(r *Reader) {
 	m.Player = r.Int()
 }
 
-// OpenShareEvent is text or a link shared with the app on Android.
+// OpenShareEvent is text, a link or files shared with the app on Android.
 type OpenShareEvent struct {
-	Text string
-	URL  string
+	Subject           string
+	Text              string
+	URL               string
+	Files             []string
+	FileErrorNames    []string
+	FileErrorMessages []string
 }
 
 func (m *OpenShareEvent) Decode(r *Reader) {
+	m.Subject = r.String()
 	m.Text = r.String()
 	m.URL = r.String()
+	m.Files = r.Strings()
+	m.FileErrorNames = r.Strings()
+	m.FileErrorMessages = r.Strings()
 }
 
 // StackPopAttemptEvent is the user tapped the back button of the screen with Key and PreventPop on iOS.

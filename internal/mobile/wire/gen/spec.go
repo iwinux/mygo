@@ -331,7 +331,10 @@ var events = []msg{
 		args: []field{f("ID", "int"), f("X", "float"), f("Y", "float"), f("DY", "float")}, reply: []field{f("Taken", "bool")}},
 	{name: "PictureInPictureChanged", doc: "Player's video went into or out of picture in picture", args: []field{f("Player", "int"), f("Active", "bool")}},
 	{name: "PictureInPictureRestore", doc: "the user asked for Player's video back from picture in picture; the host completes it on PictureInPictureRestored", args: []field{f("Player", "int")}},
-	{name: "OpenShare", doc: "text or a link shared with the app on Android", args: []field{f("Text", "string"), f("URL", "string")}},
+	{name: "OpenShare", doc: "text, a link or files shared with the app on Android", args: []field{
+		f("Subject", "string"), f("Text", "string"), f("URL", "string"),
+		f("Files", "strings"), f("FileErrorNames", "strings"), f("FileErrorMessages", "strings"),
+	}},
 	{name: "StackPopAttempt", doc: "the user tapped the back button of the screen with Key and PreventPop on iOS", args: []field{f("ID", "int"), f("Key", "string")}},
 
 	{name: "SiteDataDone", doc: "the answer to a call of a website data store: Cookies are ListCookies' lines; Unsupported tells the store cannot do what was asked",
