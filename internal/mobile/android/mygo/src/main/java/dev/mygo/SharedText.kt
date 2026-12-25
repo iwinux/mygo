@@ -1,15 +1,17 @@
 package dev.mygo
 
+import java.io.File
 import java.net.URI
 import java.net.URISyntaxException
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+
+internal const val SHARED_CACHE_DIR = "shared"
+private const val STALE_SHARED_PREFIX = "shared-stale-"
 
 internal data class ShareFileError(val name: String, val error: String)
-
-internal data class CopiedShareFiles(
-    val files: List<String>,
-    val errors: List<ShareFileError>,
-)
 
 internal data class SharePayload(
     val subject: String,
@@ -73,28 +75,134 @@ internal fun normalizeMime(raw: String?): Pair<String, String>? {
     return type to sub
 }
 
-internal fun <T> copySharedFiles(
-    items: List<T>,
-    nameOf: (T) -> String,
-    copy: (T, String) -> String,
-): CopiedShareFiles {
-    val files = ArrayList<String>(items.size)
-    val errors = ArrayList<ShareFileError>()
-    for (item in items) {
-        val name = try {
-            nameOf(item).ifBlank { "file" }
-        } catch (_: Exception) {
-            "file"
-        }
-        try {
-            files.add(copy(item, name))
-        } catch (e: Exception) {
-            val reason = e.message?.takeIf { it.isNotBlank() } ?: e.toString()
-            errors.add(ShareFileError(name, reason))
+internal fun unsupportedMimeReason(mime: String?): String {
+    val label = normalizeMime(mime)?.let { "${it.first}/${it.second}" }
+        ?: mime?.trim()?.takeIf { it.isNotEmpty() }
+    return if (label != null) "unsupported file type: $label" else "unsupported file type: unknown"
+}
+
+/**
+ * Stages any stale share cache directory left by earlier processes under a
+ * unique name synchronously so copies created in this process are never
+ * deleted, then deletes the staged directories via [runAsync].
+ */
+internal fun cleanStaleSharedCache(cacheDir: File, runAsync: (() -> Unit) -> Unit) {
+    val stale = ArrayList<File>()
+    cacheDir.listFiles()?.forEach { f ->
+        if (f.name.startsWith(STALE_SHARED_PREFIX)) stale.add(f)
+    }
+    val shared = File(cacheDir, SHARED_CACHE_DIR)
+    if (shared.exists()) {
+        val staged = File(cacheDir, "$STALE_SHARED_PREFIX${UUID.randomUUID()}")
+        if (shared.renameTo(staged)) {
+            stale.add(staged)
+        } else {
+            shared.deleteRecursively()
         }
     }
-    return CopiedShareFiles(files, errors)
+    if (stale.isNotEmpty()) {
+        runAsync {
+            for (dir in stale) {
+                dir.deleteRecursively()
+            }
+        }
+    }
 }
+
+/** Serializes share copying and event emission in intent order. */
+internal class ShareQueue(
+    private val executor: Executor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "mygo-share").apply { isDaemon = true }
+    },
+) {
+    fun enqueue(task: () -> Unit) {
+        executor.execute(task)
+    }
+
+    fun <T> enqueueShare(
+        share: SharedText,
+        subject: String,
+        items: List<T>,
+        receivePatterns: List<String>,
+        fileAssociationPatterns: List<String>,
+        mimeOf: (T) -> String?,
+        nameOf: (T) -> String,
+        copy: (T, String) -> String,
+        emitShare: (SharePayload) -> Unit,
+        openFiles: (List<T>) -> Unit,
+    ) {
+        enqueue {
+            deliverShare(
+                share = share,
+                subject = subject,
+                items = items,
+                receivePatterns = receivePatterns,
+                fileAssociationPatterns = fileAssociationPatterns,
+                mimeOf = mimeOf,
+                nameOf = nameOf,
+                copy = copy,
+                emitShare = emitShare,
+                openFiles = openFiles,
+            )
+        }
+    }
+}
+
+internal fun <T> deliverShare(
+    share: SharedText,
+    subject: String,
+    items: List<T>,
+    receivePatterns: List<String>,
+    fileAssociationPatterns: List<String>,
+    mimeOf: (T) -> String?,
+    nameOf: (T) -> String,
+    copy: (T, String) -> String,
+    emitShare: (SharePayload) -> Unit,
+    openFiles: (List<T>) -> Unit,
+) {
+    if (receivePatterns.isEmpty() || items.isEmpty()) {
+        share.send(subject, emit = emitShare)
+        if (items.isNotEmpty()) openFiles(items)
+        return
+    }
+    val files = ArrayList<String>()
+    val errors = ArrayList<ShareFileError>()
+    val associated = ArrayList<T>()
+    for (item in items) {
+        val mime = try {
+            mimeOf(item)
+        } catch (_: Exception) {
+            null
+        }
+        when {
+            matchesAnyMime(receivePatterns, mime) -> {
+                val name = safeItemName(item, nameOf)
+                try {
+                    files.add(copy(item, name))
+                } catch (e: Exception) {
+                    val reason = e.message?.takeIf { it.isNotBlank() } ?: e.toString()
+                    errors.add(ShareFileError(name, reason))
+                }
+            }
+            matchesAnyMime(fileAssociationPatterns, mime) -> {
+                associated.add(item)
+            }
+            else -> {
+                val name = safeItemName(item, nameOf)
+                errors.add(ShareFileError(name, unsupportedMimeReason(mime)))
+            }
+        }
+    }
+    share.send(subject, files, errors, emitShare)
+    if (associated.isNotEmpty()) openFiles(associated)
+}
+
+private fun <T> safeItemName(item: T, nameOf: (T) -> String): String =
+    try {
+        nameOf(item).ifBlank { "file" }
+    } catch (_: Exception) {
+        "file"
+    }
 
 // Android can repeat EXTRA_TEXT and data in ClipData. Keep the order in
 // which each distinct value first appeared in this intent.
@@ -127,23 +235,18 @@ internal class SharedText(extra: Any?, data: String?) {
         return raw.takeUnless { uri.host.isNullOrEmpty() }
     }
 
-    fun send(emit: (String, String) -> Unit) {
-        send(subject = "", files = emptyList(), fileErrors = emptyList()) { p ->
-            emit(p.text, p.url)
-        }
-    }
-
     fun send(
-        subject: String,
+        subject: String = "",
         files: List<String> = emptyList(),
         fileErrors: List<ShareFileError> = emptyList(),
         emit: (SharePayload) -> Unit,
     ) {
+        val trimmedSubject = subject.trim()
         var sent = false
         fun emitItem(text: String, link: String) {
             if (!sent) {
                 sent = true
-                emit(SharePayload(subject, text, link, files, fileErrors))
+                emit(SharePayload(trimmedSubject, text, link, files, fileErrors))
             } else {
                 emit(SharePayload("", text, link))
             }
@@ -155,8 +258,8 @@ internal class SharedText(extra: Any?, data: String?) {
             links.remove(text.trim())
         }
         for (link in links) emitItem("", link)
-        if (!sent && (files.isNotEmpty() || fileErrors.isNotEmpty())) {
-            emit(SharePayload(subject, "", "", files, fileErrors))
+        if (!sent && (trimmedSubject.isNotEmpty() || files.isNotEmpty() || fileErrors.isNotEmpty())) {
+            emit(SharePayload(trimmedSubject, "", "", files, fileErrors))
         }
     }
 }

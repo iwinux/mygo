@@ -26,6 +26,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -48,6 +49,7 @@ import java.io.File
 import java.io.IOException
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 object HostImpl : HostCalls {
     /** The Activity showing the app, null while none does. */
@@ -129,6 +131,10 @@ object HostImpl : HostCalls {
     fun startGo(a: Context, intent: Intent?) {
         if (started) return
         started = true
+        // Remove share copies left by earlier processes before the launch intent
+        // is handled; staging via rename keeps copies made in this process
+        // (including OnOpenFile) untouched while deletion runs off the UI thread.
+        cleanStaleSharedCache(app.cacheDir) { task -> shareQueue.enqueue(task) }
         // The system keeps the night mode an app set from Android 12 on,
         // past its process and a reboot, but Go starts following the
         // system, as below 12 and elsewhere: Run applies what the app
@@ -250,7 +256,10 @@ object HostImpl : HostCalls {
         drew = shown.isNotEmpty() && shown.all { it is WebWindow && it.pageShown }
     }
 
-    private val receiveSharedFiles: List<String> by lazy {
+    private val shareQueue = ShareQueue()
+    private val shareDirSeq = AtomicLong()
+
+    private val appMetaData: Bundle? by lazy {
         try {
             val info = if (Build.VERSION.SDK_INT >= 33) {
                 app.packageManager.getApplicationInfo(
@@ -261,10 +270,18 @@ object HostImpl : HostCalls {
                 @Suppress("DEPRECATION")
                 app.packageManager.getApplicationInfo(app.packageName, PackageManager.GET_META_DATA)
             }
-            parseMimePatterns(info.metaData?.getString("dev.mygo.receiveSharedFiles"))
+            info.metaData
         } catch (_: Exception) {
-            emptyList()
+            null
         }
+    }
+
+    private val receiveSharedFiles: List<String> by lazy {
+        parseMimePatterns(appMetaData?.getString("dev.mygo.receiveSharedFiles"))
+    }
+
+    private val fileAssociationMimes: List<String> by lazy {
+        parseMimePatterns(appMetaData?.getString("dev.mygo.fileAssociations"))
     }
 
     /** Opens a launch or share intent, copying provider-backed files first. */
@@ -315,54 +332,39 @@ object HostImpl : HostCalls {
             intent.getCharSequenceExtra(Intent.EXTRA_TITLE),
         )
         val fileUris = uris.filter(::isFileUri)
-        val patterns = receiveSharedFiles
-        if (patterns.isEmpty() || fileUris.isEmpty()) {
-            sendShare(share, subject)
-            if (fileUris.isNotEmpty()) openFilesFromUris(fileUris)
-            return
-        }
         val intentType = intent.type
-        Thread {
-            val matched = ArrayList<Uri>()
-            val other = ArrayList<Uri>()
-            for (uri in fileUris) {
-                if (matchesAnyMime(patterns, resolveShareMime(uri, intentType))) {
-                    matched.add(uri)
-                } else {
-                    other.add(uri)
-                }
-            }
-            if (matched.isNotEmpty()) {
-                val dir = File(app.cacheDir, "shared/${System.nanoTime()}")
-                val copied = copySharedFiles(matched, ::safeDisplayName) { uri, name ->
-                    copySharedFile(uri, name, dir)
-                }
-                sendShare(share, subject, copied.files, copied.errors)
-            } else {
-                sendShare(share, subject)
-            }
-            if (other.isNotEmpty()) copyAndOpenFiles(other)
-        }.start()
+        var dir: File? = null
+        shareQueue.enqueueShare(
+            share = share,
+            subject = subject,
+            items = fileUris,
+            receivePatterns = receiveSharedFiles,
+            fileAssociationPatterns = fileAssociationMimes,
+            mimeOf = { uri -> resolveShareMime(uri, intentType) },
+            nameOf = ::safeDisplayName,
+            copy = { uri, name ->
+                val targetDir = dir ?: nextSharedDir().also { dir = it }
+                copySharedFile(uri, name, targetDir)
+            },
+            emitShare = ::emitSharePayload,
+            openFiles = ::copyAndOpenFiles,
+        )
     }
 
-    private fun sendShare(
-        share: SharedText,
-        subject: String,
-        files: List<String> = emptyList(),
-        fileErrors: List<ShareFileError> = emptyList(),
-    ) {
-        share.send(subject, files, fileErrors) { p ->
-            Go.send(
-                Event.openShare(
-                    p.subject,
-                    p.text,
-                    p.url,
-                    p.files,
-                    p.fileErrors.map { it.name },
-                    p.fileErrors.map { it.error },
-                ),
-            )
-        }
+    private fun nextSharedDir(): File =
+        File(app.cacheDir, "$SHARED_CACHE_DIR/${System.nanoTime()}-${shareDirSeq.incrementAndGet()}")
+
+    private fun emitSharePayload(p: SharePayload) {
+        Go.send(
+            Event.openShare(
+                p.subject,
+                p.text,
+                p.url,
+                p.files,
+                p.fileErrors.map { it.name },
+                p.fileErrors.map { it.error },
+            ),
+        )
     }
 
     private fun isFileUri(uri: Uri): Boolean {
@@ -454,7 +456,7 @@ object HostImpl : HostCalls {
     }
 
     private fun copyAndOpenFiles(uris: List<Uri>) {
-        val dir = File(app.cacheDir, "shared/${System.nanoTime()}")
+        val dir = nextSharedDir()
         val paths = uris.mapNotNull { uri ->
             when (uri.scheme?.lowercase(Locale.ROOT)) {
                 "file" -> uri.path

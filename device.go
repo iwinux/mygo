@@ -122,13 +122,14 @@ func SetOrientations(o Orientation) {
 	})
 }
 
-// ShareFileError reports a file in an [IncomingShare] that Android could not
-// copy into the app's cache.
+// ShareFileError reports a file in an [IncomingShare] that could not be
+// delivered (for example, because copying failed or because its MIME type
+// matched neither android.receiveSharedFiles nor fileAssociations).
 type ShareFileError struct {
 	// Name is the file's display name from the provider, or a fallback
 	// when the provider reported none.
 	Name string
-	// Error describes why copying the file failed.
+	// Error describes why the file could not be delivered.
 	Error string
 }
 
@@ -143,10 +144,14 @@ type IncomingShare struct {
 	// space if the whole text is such a link.
 	URL string
 	// Files are the local paths of shared files copied into the app's cache
-	// for MIME types declared in android.receiveSharedFiles.
+	// for MIME types declared in android.receiveSharedFiles. The copies live
+	// until the next app start, when copies from earlier processes are
+	// removed, so copy anything the app needs to keep.
 	Files []string
 	// FileErrors reports any shared files matching android.receiveSharedFiles
-	// that could not be copied.
+	// that could not be copied, and, when android.receiveSharedFiles is set,
+	// any shared files whose MIME type matches neither
+	// android.receiveSharedFiles nor fileAssociations.
 	FileErrors []ShareFileError
 }
 
@@ -187,7 +192,7 @@ func openShare(ev share.Event) {
 			fileErrors[i] = ShareFileError{Name: fe.Name, Error: fe.Error}
 		}
 	}
-	if link != "" || strings.TrimSpace(ev.Text) != "" || len(files) > 0 || len(fileErrors) > 0 {
+	if subject != "" || link != "" || strings.TrimSpace(ev.Text) != "" || len(files) > 0 || len(fileErrors) > 0 {
 		fire1(&openShares.listeners, IncomingShare{
 			Subject:    subject,
 			Text:       ev.Text,

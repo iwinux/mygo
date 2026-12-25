@@ -277,10 +277,14 @@ Shared links do not trigger `OnOpenURL`.
 
 Files matching `android.receiveSharedFiles` are copied into a per-share cache
 directory and delivered once in `Files` alongside any text, link and subject
-(or by themselves when a share has no text). Any matching file that cannot be
-copied is reported in `FileErrors` with its display name and error rather than
-being dropped. Files shared through `fileAssociations` still reach `OnOpenFile`
-separately.
+(or by themselves when a share has no text; a share with only a subject is
+also delivered). Those cached copies live until the next app start, when
+copies left by earlier processes are deleted, so copy anything the app needs
+to keep. Any matching file that cannot be copied—and, when
+`android.receiveSharedFiles` is set, any shared file whose MIME type matches
+neither `android.receiveSharedFiles` nor `fileAssociations`—is reported in
+`FileErrors` with its display name and error rather than being dropped. Files
+matching `fileAssociations` still reach `OnOpenFile` separately.
 
 ## Recent documents
 
