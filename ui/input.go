@@ -1046,12 +1046,14 @@ func (e *engine) pointerDown(p Point, button, clicks int, mods Modifiers) {
 	// The primary button's alone: the others, as one opening no context
 	// menu or a middle click, leave it.
 	if i := e.layerIndex(deep); button == 0 && !keep && (i < 0 || e.layers[i].flags&layerKeepFocus == 0) {
-		if e.byFinger && e.focused != 0 && focus != e.focused && e.n(e.focused).flags&flagTextInput != 0 &&
+		if e.byFinger && e.focused != 0 && focus != e.focused &&
+			(e.n(e.focused).flags&flagTextInput != 0 || e.n(e.focused).kind == kindText) &&
 			(focus == 0 || e.n(focus).flags&flagTextInput == 0) {
-			// A finger takes the focus from a text input as it lifts in a
-			// tap (pointerUp), and leaves it there as it pans or the
-			// system takes it: the keyboard hiding would move what the
-			// finger is on from under it, and the tap click nothing.
+			// A finger takes the focus from a text input or selectable text
+			// as it lifts in a tap (pointerUp), and leaves it there as it
+			// pans or the system takes it: the keyboard hiding would move
+			// what the finger is on from under it, and a cancelled touch
+			// must leave a text selection intact.
 			e.liftFocus.on, e.liftFocus.id, e.liftFocus.from = true, focus, e.focused
 		} else {
 			e.setFocus(focus, false)
@@ -1145,14 +1147,16 @@ func (e *engine) pointerUp(p Point, button int, canceled bool, mods Modifiers) {
 			}()
 		}
 	}
-	if p != e.pointer && (e.pressed != 0 || e.gesture != nil || e.barDrag.id != 0) {
+	if !canceled && p != e.pointer && (e.pressed != 0 || e.gesture != nil || e.barDrag.id != 0) {
 		// A release away from where the pointer last moved, as one the
 		// system sent no moves before, moves the press there first: a
 		// text selected from the press to the release, an element
 		// dragged to it.
 		e.pointerMoved(p, mods)
 	}
-	e.pointer = p
+	if !canceled {
+		e.pointer = p
+	}
 	e.setMods(mods)
 	if canceled {
 		// The menu waiting for the release chooses nothing.
@@ -1315,8 +1319,10 @@ func (e *engine) setFocus(id nodeID, keyboard bool) {
 		return
 	}
 	if id != 0 {
-		// The focus moved: an element held back does not take it back.
+		// The focus moved: an element held back does not take it back,
+		// nor does a finger's lift blur what a press focused.
 		e.focusAfter = nil
+		e.liftFocus.on = false
 	}
 	if id == e.focused {
 		if keyboard != e.focusVisible && id != 0 {

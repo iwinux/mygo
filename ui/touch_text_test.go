@@ -811,7 +811,7 @@ func TestTouchStandaloneTextHoldDragAndHandles(t *testing.T) {
 		t.Errorf("mouse selection exposed handle %d", h)
 	}
 
-	// FingerCancel during hold-drag preserves the selection and hides the magnifier.
+	// FingerCancel during hold-drag restores the pre-touch selection and hides the magnifier.
 	tt.FingerDown(p)
 	tt.Advance(600 * time.Millisecond)
 	tt.FingerMove(to)
@@ -819,8 +819,30 @@ func TestTouchStandaloneTextHoldDragAndHandles(t *testing.T) {
 	if _, ok := tt.Magnifier(); ok {
 		t.Error("magnifier remained after FingerCancel")
 	}
-	if got := copied(tt); got != "alpha beta gamma" {
-		t.Errorf("after FingerCancel copied %q, want %q", got, "alpha beta gamma")
+	if got := copied(tt); got != "alpha" {
+		t.Errorf("after FingerCancel copied %q, want %q", got, "alpha")
+	}
+}
+
+// TestTouchCanceledPointerUpRestoresSelection: a mobile/Windows/web touch
+// cancel (PointerUp at -1e6,-1e6 with Canceled: true) neither drags the
+// selection to the origin nor leaves a cancelled hold-drag applied.
+func TestTouchCanceledPointerUpRestoresSelection(t *testing.T) {
+	const first, second = "Alpha beta", "Gamma delta"
+	tt := NewTester(func() {
+		Column().Selectable().Style(style.Padding(12), style.Gap(8)).Children(func() {
+			Text(first)
+			Text(second)
+		})
+	}, 300, 150)
+	tt.Frame()
+	bottom := textAt(t, tt, second, 8)
+	// Press on the bottom paragraph, then cancel with mobile's wire event.
+	tt.FingerDown(bottom)
+	tt.send(platform.SurfaceEvent{Kind: platform.PointerUp, X: -1e6, Y: -1e6, Touch: true, Pointer: platform.PointerTouch, Canceled: true})
+	tt.send(platform.SurfaceEvent{Kind: platform.PointerLeave, Touch: true})
+	if got := copied(tt); got != "" {
+		t.Fatalf("cancelled bottom press selected %q, want empty", got)
 	}
 }
 
@@ -976,7 +998,7 @@ func TestTouchHoldSelectsNearEdge(t *testing.T) {
 }
 
 // TestTouchHoldSelectingCanceled: the system taking the finger away
-// leaves the selection as it was, and the finger's moves select no more.
+// undoes what that touch selected, and the finger's moves select no more.
 func TestTouchHoldSelectingCanceled(t *testing.T) {
 	const first, second = "Alpha beta", "Gamma delta"
 	var col Element
@@ -996,8 +1018,8 @@ func TestTouchHoldSelectingCanceled(t *testing.T) {
 	if _, ok := tt.Magnifier(); ok {
 		t.Error("the magnifier stays after the cancel")
 	}
-	if got := copied(tt); got != "beta\nGamma" {
-		t.Errorf("canceled: copied %q", got)
+	if got := copied(tt); got != "" {
+		t.Errorf("canceled: copied %q, want empty", got)
 	}
 }
 

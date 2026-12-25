@@ -329,6 +329,8 @@ type touchPan struct {
 	// selecting says it long-pressed a word of a text input or a text that
 	// can be selected, whose press it holds: its moves extend the selection.
 	selecting bool
+	// id is the active finger's SurfaceEvent.ID while down.
+	id uint64
 	// aimX and aimY are how far from the finger what it took is.
 	aimX, aimY float32
 	samples    [touchHistory]touchSample
@@ -466,12 +468,28 @@ func (f *fingers) now() time.Time { return f.e.clock() }
 func (f *fingers) pointer(ev *platform.SurfaceEvent) bool {
 	e := f.e
 	t := &f.t
+	if t.down {
+		switch ev.Kind {
+		case platform.PointerDown:
+			// A second finger landing while one is active never starts,
+			// extends, or disrupts the active finger's gesture.
+			return true
+		case platform.PointerMove, platform.PointerUp:
+			if ev.ID != t.id && !ev.Canceled {
+				return true
+			}
+		case platform.PointerCancel:
+			if ev.ID != 0 && ev.ID != t.id {
+				return true
+			}
+		}
+	}
 	f.aim(ev)
 	x, y := float32(ev.X), float32(ev.Y)
 	switch ev.Kind {
 	case platform.PointerDown:
 		f.stopTimers()
-		*t = touchPan{down: true, x0: x, y0: y, lx: x, ly: y, aimX: t.aimX, aimY: t.aimY}
+		*t = touchPan{down: true, id: ev.ID, x0: x, y0: y, lx: x, ly: y, aimX: t.aimX, aimY: t.aimY}
 		t.sample(f.now(), ev.TouchTime, x, y)
 		if h := f.handleAt(x, y); h != handleNone {
 			// A text handle takes the finger before what is under it;
@@ -640,10 +658,13 @@ func (f *fingers) pointer(ev *platform.SurfaceEvent) bool {
 		f.stopTimers()
 		f.releaseCaught(&was)
 		if was.selecting {
-			// It ends the press without a click, and the menu shows over
-			// what it chose.
-			t.lx, t.ly = x, y
-			f.cancelPress()
+			// It ends the press without a click, keeping the selection,
+			// and the menu shows over what it chose.
+			e.pressTaken = true
+			if e.pressed != 0 {
+				e.pointerUp(Point{x, y}, 0, false, e.mods)
+			}
+			f.unhover()
 			f.touchSurface(func(s platform.TouchSurface) { s.HideMagnifier() })
 			if e.focused != 0 {
 				f.wordChosen(e.focused)
@@ -806,12 +827,11 @@ func (f *fingers) cancel() {
 		f.startBounce(was.target, 0, 0)
 	}
 	if was.selecting {
-		// The selection stays as the finger left it.
-		f.t.lx, f.t.ly = was.lx, was.ly
+		f.hideEditMenu()
 		f.touchSurface(func(s platform.TouchSurface) { s.HideMagnifier() })
 	}
 	if !was.waiting {
-		f.cancelPress()
+		f.cancelPressAt(was.lx, was.ly)
 	}
 	f.e.wake()
 }
@@ -1201,12 +1221,14 @@ func (f *fingers) pressOn(id nodeID) {
 }
 
 // cancelPress ends the press of a finger that pans, without a click.
-func (f *fingers) cancelPress() {
+func (f *fingers) cancelPress() { f.cancelPressAt(f.t.lx, f.t.ly) }
+
+func (f *fingers) cancelPressAt(x, y float32) {
 	e := f.e
 	// Nor does the focus move, even where it pressed nothing.
 	e.liftFocus.on = false
 	if e.pressed != 0 {
-		e.pointerUp(Point{f.t.lx, f.t.ly}, 0, true, e.mods)
+		e.pointerUp(Point{x, y}, 0, true, e.mods)
 	}
 	f.unhover()
 }
@@ -1853,6 +1875,7 @@ func (f *fingers) longPress() {
 		// focus, with its handles and the system's edit menu, and goes
 		// on selecting while the finger stays down.
 		e.ptr = PointerTouch
+		e.countAt, e.countBase = 0, 0
 		e.pointerDown(p, 0, 2, e.mods)
 		if e.pressed != 0 {
 			t.selecting = true

@@ -53,6 +53,13 @@ type selScope struct {
 	// finger says a finger made the selection: it has handles that drag
 	// its ends (touch_text.go), which the mouse's has not.
 	finger bool
+	// touchSaved holds the selection and focus before a touch press so a
+	// PointerCancel restores them unchanged.
+	touchSaved              bool
+	savedAnchor, savedCaret textPoint
+	savedFinger             bool
+	savedFocus              nodeID
+	savedFocusGen           uint32
 	// edge scrolls the container around while the pointer drags near its
 	// edges.
 	edge edgeScroll
@@ -451,13 +458,24 @@ func (sc *selScope) pointer(ev PointerEvent) {
 		if at.id == 0 {
 			return
 		}
+		if ev.Pointer == PointerTouch {
+			sc.touchSaved = true
+			sc.savedAnchor, sc.savedCaret, sc.savedFinger = sc.anchor, sc.caret, sc.finger
+			sc.savedFocus, sc.savedFocusGen = e.focused, 0
+			if e.focused != 0 {
+				sc.savedFocusGen = e.n(e.focused).gen
+			}
+		} else {
+			sc.touchSaved = false
+		}
 		// The text pressed takes the focus, as before 1.0, and assistive
 		// technology reads it; the container takes its keys (key).
 		sc.e.setFocus(at.id, false)
 		if ev.Mods&Shift == 0 || sc.index(sc.anchor.id) < 0 {
 			sc.anchor = at
 		}
-		sc.caret, sc.unit, sc.dragging, sc.goal = at, max(1, min(ev.Clicks, 3)), true, false
+		sc.unit = max(1, min(ev.Clicks, 3))
+		sc.caret, sc.dragging, sc.goal = at, ev.Pointer != PointerTouch || sc.unit > 1, false
 		sc.finger = ev.Pointer == PointerTouch
 		if sc.unit > 1 {
 			a, b := sc.unitAt(at, sc.unit)
@@ -472,6 +490,20 @@ func (sc *selScope) pointer(ev PointerEvent) {
 		sc.dragTo(p)
 		sc.edge.drag(e, sc.id, p, func() bool { return sc.dragging }, sc.dragTo)
 	case PointerRelease, PointerCancel:
+		sc.edge.stop()
+		if ev.Kind == PointerCancel && sc.touchSaved {
+			sc.touchSaved = false
+			sc.dragging = false
+			sc.anchor, sc.caret, sc.finger = sc.savedAnchor, sc.savedCaret, sc.savedFinger
+			if sc.savedFocus == 0 {
+				e.setFocus(0, false)
+			} else if e.alive(sc.savedFocus, sc.savedFocusGen) {
+				e.setFocus(sc.savedFocus, false)
+			}
+			sc.sync()
+			return
+		}
+		sc.touchSaved = false
 		if sc.dragging {
 			sc.dragging = false
 			sc.sync()
@@ -510,6 +542,13 @@ type edgeScroll struct {
 	// come, nil for none.
 	at    Point
 	timer func()
+}
+
+func (s *edgeScroll) stop() {
+	if s.timer != nil {
+		s.timer()
+		s.timer = nil
+	}
 }
 
 // drag notes that the pointer drags at at, in the window, selecting in

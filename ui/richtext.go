@@ -227,7 +227,14 @@ type textNode struct {
 	caret, anchor int
 	unit          int
 	from, to      int
-	b             *text.Boundaries
+	// touchSaved holds the selection and focus before a touch press so a
+	// PointerCancel restores them unchanged.
+	touchSaved              bool
+	savedAnchor, savedCaret int
+	savedFinger             bool
+	savedFocus              nodeID
+	savedFocusGen           uint32
+	b                       *text.Boundaries
 	// scoped is the container a press selects in.
 	scoped *selScope
 	// scope is the Selectable container whose selection the text showed
@@ -571,8 +578,8 @@ func (tn *textNode) pointer(ev PointerEvent) {
 	switch ev.Kind {
 	case PointerPress:
 		tn.press = tn.linkAt(ev.X, ev.Y)
-		if tn.press >= 0 && !tn.isLink(tn.press) {
-			tn.press = -1 // a run with a tooltip alone selects as text
+		if tn.press >= 0 && (!tn.isLink(tn.press) || ev.Pointer == PointerTouch && ev.Clicks > 1 && tn.selects()) {
+			tn.press = -1 // a run with a tooltip alone, or a touch word-select, selects as text
 		}
 		if tn.press >= 0 && e.focused == tn.id {
 			tn.focusLink(tn.press)
@@ -608,8 +615,21 @@ func (tn *textNode) pointer(ev PointerEvent) {
 			sc.pointer(ev)
 			return
 		}
+		tn.edge.stop()
 		k, unit := tn.press, tn.unit
 		tn.press, tn.unit = -1, 0
+		if ev.Kind == PointerCancel && tn.touchSaved {
+			tn.touchSaved = false
+			tn.anchor, tn.caret, tn.finger = tn.savedAnchor, tn.savedCaret, tn.savedFinger
+			if tn.savedFocus == 0 {
+				e.setFocus(0, false)
+			} else if e.alive(tn.savedFocus, tn.savedFocusGen) {
+				e.setFocus(tn.savedFocus, false)
+			}
+			e.mark(tn.id, dirtyPaint)
+		} else {
+			tn.touchSaved = false
+		}
 		if unit != 0 && k < 0 {
 			tn.selectingChanged()
 		}
@@ -641,9 +661,25 @@ func (tn *textNode) startSelection(ev PointerEvent) {
 	if !tn.selectable || ev.Button != 0 {
 		return
 	}
+	if ev.Pointer == PointerTouch {
+		tn.touchSaved = true
+		tn.savedAnchor, tn.savedCaret, tn.savedFinger = tn.anchor, tn.caret, tn.finger
+		tn.savedFocus, tn.savedFocusGen = e.focused, 0
+		if e.focused != 0 {
+			tn.savedFocusGen = e.n(e.focused).gen
+		}
+	} else {
+		tn.touchSaved = false
+	}
 	e.setFocus(tn.id, false)
 	tn.finger = ev.Pointer == PointerTouch
 	i := tn.indexAt(ev.X, ev.Y)
+	if ev.Pointer == PointerTouch && ev.Clicks <= 1 {
+		tn.unit = 0
+		tn.anchor, tn.caret = i, i
+		e.mark(tn.id, dirtyPaint)
+		return
+	}
 	tn.unit = max(1, min(ev.Clicks, 3))
 	if ev.Mods&Shift != 0 && tn.unit == 1 {
 		tn.caret = i
