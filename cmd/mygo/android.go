@@ -482,12 +482,12 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
             android:name="dev.mygo.receiveSharedFiles"
             android:value="%s" />
 `, xmlEscape(strings.Join(receiveFileMIMEs, ",")))
-	}
-	if len(fileAssociationMIMEs) > 0 {
-		fmt.Fprintf(&b, `        <meta-data
+		if len(fileAssociationMIMEs) > 0 {
+			fmt.Fprintf(&b, `        <meta-data
             android:name="dev.mygo.fileAssociations"
             android:value="%s" />
 `, xmlEscape(strings.Join(fileAssociationMIMEs, ",")))
+		}
 	}
 	if alias != "" {
 		fmt.Fprintf(&b, `        <activity-alias

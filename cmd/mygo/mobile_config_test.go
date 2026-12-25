@@ -69,7 +69,7 @@ func TestMobileConfigValidate(t *testing.T) {
 		`{"android": {"receiveSharedFiles": [null]}}`:                             "receiveSharedFiles[0]: null",
 		`{"android": {"receiveSharedFiles": ["image/*", null]}}`:                  "receiveSharedFiles[1]: null",
 		`{"android": {"receiveSharedFiles": [123]}}`:                              "receiveSharedFiles[0]",
-		`{"android": {"receiveSharedFiles": "image/*"}}`:                          "receiveSharedFiles",
+		`{"android": {"receiveSharedFiles": "image/*"}}`:                          "must be an array of MIME types",
 		`{"android": {"receiveSharedFiles": ["image"]}}`:                          "receiveSharedFiles",
 		`{"android": {"receiveSharedFiles": ["image/"]}}`:                         "receiveSharedFiles",
 		`{"android": {"receiveSharedFiles": ["*/png"]}}`:                          "receiveSharedFiles",
@@ -81,6 +81,8 @@ func TestMobileConfigValidate(t *testing.T) {
 		writeBytes(t, filepath.Join(dir, jsonConfig), []byte(config))
 		if _, err := loadConfig(dir); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", config, err)
+		} else if strings.Contains(err.Error(), "jsontext") || strings.Contains(err.Error(), "RawMessage") {
+			t.Errorf("%s: leaked internal JSON type in error: %v", config, err)
 		}
 	}
 	dir := t.TempDir()
@@ -393,6 +395,9 @@ func TestAndroidManifestReceiveSharedText(t *testing.T) {
 	if strings.Contains(m, "dev.mygo.receiveSharedFiles") {
 		t.Errorf("unexpected receiveSharedFiles metadata without config:\n%s", m)
 	}
+	if strings.Contains(m, "dev.mygo.fileAssociations") {
+		t.Errorf("unexpected fileAssociations metadata without receiveSharedFiles:\n%s", m)
+	}
 }
 
 // android.receiveSharedFiles registers SEND and SEND_MULTIPLE filters only
@@ -459,6 +464,14 @@ func TestAndroidManifestReceiveSharedFiles(t *testing.T) {
 		!strings.Contains(m, `android:value="application/pdf"`) ||
 		strings.Contains(m, "text/markdown") {
 		t.Errorf("missing or wrong fileAssociations metadata:\n%s", m)
+	}
+
+	// Without receiveSharedFiles, fileAssociations metadata is omitted so
+	// manifests of apps not using the feature are unchanged.
+	c.Android.ReceiveSharedFiles = nil
+	m = string(androidManifest(c, nil))
+	if strings.Contains(m, "dev.mygo.receiveSharedFiles") || strings.Contains(m, "dev.mygo.fileAssociations") {
+		t.Errorf("unexpected share metadata without receiveSharedFiles:\n%s", m)
 	}
 
 	// null for the whole receiveSharedFiles field is accepted as unset.

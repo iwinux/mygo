@@ -479,6 +479,57 @@ class SharedTextTest {
         }
     }
 
+    @Test fun cleanStaleSharedCacheLogsWarningsOnRenameAndDeleteFailures() {
+        val cacheDir = Files.createTempDirectory("mygo-share-cache-ro").toFile()
+        val shared = File(cacheDir, SHARED_CACHE_DIR)
+        val oldFile = File(shared, "100/old.jpg").apply {
+            parentFile!!.mkdirs()
+            writeText("old")
+        }
+        val leftoverStale = File(cacheDir, "shared-stale-prev")
+        File(leftoverStale, "99/stray.jpg").apply {
+            parentFile!!.mkdirs()
+            writeText("stray")
+        }
+        try {
+            if (!cacheDir.setWritable(false)) return
+            val probe = File(cacheDir, "probe")
+            val writable = try {
+                probe.createNewFile().also { if (it) probe.delete() }
+            } catch (_: IOException) {
+                false
+            }
+            if (writable) return
+
+            val warnings = ArrayList<String>()
+            val pendingDeletes = ArrayList<() -> Unit>()
+            cleanStaleSharedCache(cacheDir, logWarning = { warnings.add(it) }) {
+                pendingDeletes.add(it)
+            }
+
+            assertTrue(
+                "expected stage warning for ${shared.path}, got $warnings",
+                warnings.any { it.contains("stage") && it.contains(shared.path) },
+            )
+            assertTrue(
+                "expected sync delete warning for ${shared.path}, got $warnings",
+                warnings.any { it.contains("delete") && it.contains(shared.path) },
+            )
+            assertFalse(oldFile.exists())
+
+            assertEquals(1, pendingDeletes.size)
+            warnings.clear()
+            pendingDeletes[0]()
+            assertTrue(
+                "expected queued delete warning for ${leftoverStale.path}, got $warnings",
+                warnings.any { it.contains("delete") && it.contains(leftoverStale.path) },
+            )
+        } finally {
+            cacheDir.setWritable(true)
+            cacheDir.deleteRecursively()
+        }
+    }
+
     private fun delivered(share: SharedText) = buildList {
         share.send { p -> add(p.text to p.url) }
     }
