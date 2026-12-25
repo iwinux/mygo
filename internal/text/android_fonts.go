@@ -19,6 +19,7 @@ var androidFontFiles = []string{
 // fonts.xml or fonts_customization.xml file, skipping unnamed fallback
 // families and <alias> entries, each once in document order.
 func parseAndroidFontFamilies(data []byte) ([]string, error) {
+	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
 	dec := xml.NewDecoder(bytes.NewReader(data))
 	var out []string
 	seen := map[string]bool{}
