@@ -122,13 +122,32 @@ func SetOrientations(o Orientation) {
 	})
 }
 
-// IncomingShare is the text or link Android sent to [Application.OnOpenShare].
+// ShareFileError reports a file in an [IncomingShare] that Android could not
+// copy into the app's cache.
+type ShareFileError struct {
+	// Name is the file's display name from the provider, or a fallback
+	// when the provider reported none.
+	Name string
+	// Error describes why copying the file failed.
+	Error string
+}
+
+// IncomingShare is the content Android sent to [Application.OnOpenShare].
 type IncomingShare struct {
+	// Subject is the share's subject from EXTRA_SUBJECT, falling back to
+	// EXTRA_TITLE, trimmed of surrounding space.
+	Subject string
 	// Text is the original text, including any link in it.
 	Text string
 	// URL is the shared HTTP or HTTPS link, or Text trimmed of surrounding
 	// space if the whole text is such a link.
 	URL string
+	// Files are the local paths of shared files copied into the app's cache
+	// for MIME types declared in android.receiveSharedFiles.
+	Files []string
+	// FileErrors reports any shared files matching android.receiveSharedFiles
+	// that could not be copied.
+	FileErrors []ShareFileError
 }
 
 var openShares struct {
@@ -136,12 +155,13 @@ var openShares struct {
 	listeners[func(IncomingShare)]
 }
 
-// OnOpenShare receives text and links shared with the app on Android.
-// Set android.receiveSharedText to appear in the Share sheet for text/plain.
-// Register before Run to receive a share that launched the app, even
-// while a ready callback runs a dialog. Each distinct nonblank text in
-// a share arrives once, followed by any remaining links. Attached files
-// reach [Application.OnOpenFile] separately.
+// OnOpenShare receives text, links and files shared with the app on Android.
+// Set android.receiveSharedText for text/plain or android.receiveSharedFiles
+// for file MIME types (such as "image/*"). Register before Run to receive a
+// share that launched the app, even while a ready callback runs a dialog.
+// Files matching android.receiveSharedFiles arrive in the same IncomingShare
+// once copied; files shared through fileAssociations still reach
+// [Application.OnOpenFile] separately.
 func (a *Application) OnOpenShare(fn func(IncomingShare)) (off func()) {
 	off = openShares.add(fn, false)
 	openShares.once.Do(func() {
@@ -150,13 +170,31 @@ func (a *Application) OnOpenShare(fn func(IncomingShare)) (off func()) {
 	return off
 }
 
-func openShare(text, rawURL string) {
-	link := sharedLink(rawURL)
+func openShare(ev share.Event) {
+	subject := strings.TrimSpace(ev.Subject)
+	link := sharedLink(ev.URL)
 	if link == "" {
-		link = sharedLink(text)
+		link = sharedLink(ev.Text)
 	}
-	if link != "" || strings.TrimSpace(text) != "" {
-		fire1(&openShares.listeners, IncomingShare{Text: text, URL: link})
+	var files []string
+	if len(ev.Files) > 0 {
+		files = ev.Files
+	}
+	var fileErrors []ShareFileError
+	if len(ev.FileErrors) > 0 {
+		fileErrors = make([]ShareFileError, len(ev.FileErrors))
+		for i, fe := range ev.FileErrors {
+			fileErrors[i] = ShareFileError{Name: fe.Name, Error: fe.Error}
+		}
+	}
+	if link != "" || strings.TrimSpace(ev.Text) != "" || len(files) > 0 || len(fileErrors) > 0 {
+		fire1(&openShares.listeners, IncomingShare{
+			Subject:    subject,
+			Text:       ev.Text,
+			URL:        link,
+			Files:      files,
+			FileErrors: fileErrors,
+		})
 	}
 }
 

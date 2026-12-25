@@ -443,6 +443,8 @@ export interface AndroidConfig {
   appLinks?: string[];
   /** Lists the app in Android's Share sheet for plain text and links. See `App.OnOpenShare`. */
   receiveSharedText?: boolean;
+  /** Lists the app in Android's Share sheet for files of these MIME types (such as `"image/*"`), delivered to `App.OnOpenShare` without adding a VIEW filter. */
+  receiveSharedFiles?: string[];
   /**
    * Lets the app reach `localhost`, `127.0.0.1` and `::1` over plain http,
    * which Android refuses before Android 16, for a server of its own on the

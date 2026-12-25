@@ -159,17 +159,19 @@ mygo.App.OnOpenFile(func(path string) {
 
 ## 在 Android 上接收分享的文本
 
-在[配置](configuration.md)中把 `android.receiveSharedText` 设为 `true`，应用就会出现在纯文本和链接的分享面板中。无需配置 `fileAssociations`。在 `Run` 之前注册回调，即可收到启动应用的那次分享。
+在[配置](configuration.md)中把 `android.receiveSharedText` 设为 `true`，应用就会出现在纯文本和链接的分享面板中；设置 `android.receiveSharedFiles`（如 `["image/*"]`）则会在同一事件中接收分享的文件（不注册 `VIEW` 过滤器，也不影响其他平台）。无需配置 `fileAssociations`。在 `Run` 之前注册回调，即可收到启动应用的那次分享。
 
 ```go
 mygo.App.OnOpenShare(func(s mygo.IncomingShare) {
-	fmt.Println(s.Text, s.URL)
+	fmt.Println(s.Subject, s.Text, s.URL, s.Files, s.FileErrors)
 })
 ```
 
-每次分享先读 `EXTRA_TEXT`（单段文字或列表），再按顺序读 `ClipData` 的各项。每段不同的非空白文字触发一次回调，`Text` 保留原文和空白。
+`Subject` 读取 `EXTRA_SUBJECT`，为空时回退到 `EXTRA_TITLE` 并去除首尾空白。每次分享先读 `EXTRA_TEXT`（单段文字或列表），再按顺序读 `ClipData` 的各项。每段不同的非空白文字触发一次回调，`Text` 保留原文和空白。
 
-`URL` 只接收 HTTP 或 HTTPS 链接。只有一段文字时，先从 Intent 的 data 中找有效链接，再从 `ClipData` 中找，取第一个。多段文字各自保留同一项中的链接。如果 `URL` 为空且整段文字是网址，`URL` 就是该网址。其余不同的链接单独触发回调，`Text` 为空。分享链接不会触发 `OnOpenURL`，文件仍由 `OnOpenFile` 单独接收。
+`URL` 只接收 HTTP 或 HTTPS 链接。只有一段文字时，先从 Intent 的 data 中找有效链接，再从 `ClipData` 中找，取第一个。多段文字各自保留同一项中的链接。如果 `URL` 为空且整段文字是网址，`URL` 就是该网址。其余不同的链接单独触发回调，`Text` 为空。分享链接不会触发 `OnOpenURL`。
+
+匹配 `android.receiveSharedFiles` 的文件会先复制到每次分享独立的缓存目录中，再与文本、链接和主题一起在同一次回调的 `Files` 中送达（无文本时也会触发一次回调）。无法复制的匹配文件会连同显示名称和错误一起报告在 `FileErrors` 中，不会被静默丢弃。通过 `fileAssociations` 分享的文件仍由 `OnOpenFile` 单独接收。
 
 ## 最近使用的文稿
 

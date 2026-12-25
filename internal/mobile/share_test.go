@@ -5,6 +5,7 @@ package mobile
 import (
 	"os"
 	"os/exec"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -43,14 +44,18 @@ func TestOpenShare(t *testing.T) {
 		}
 		return nil
 	}
-	share := func(text, url string) {
+	share := func(subject, text, url string, files, errNames, errMsgs []string) {
 		deliver(encodeEvent(func(w *wire.Writer) {
 			w.Uvarint(wire.EventOpenShare)
+			w.String(subject)
 			w.String(text)
 			w.String(url)
+			w.Strings(files)
+			w.Strings(errNames)
+			w.Strings(errMsgs)
 		}), true)
 	}
-	share("title", "https://example.com")
+	share("Article Title", "title", "https://example.com", []string{"/cache/shared/1/a.jpg", "/cache/shared/1/b.png"}, nil, nil)
 	h.b = New()
 	appbackend.Once.Do(func() { appbackend.Backend = h.b })
 	dialog := func() {
@@ -82,8 +87,8 @@ func TestOpenShare(t *testing.T) {
 	})
 	mygo.App.WhenReady(func() {
 		off()
-		share("caption", "")
-		share("caption", "")
+		share("", "caption", "", nil, nil, nil)
+		share("", "", "", []string{"/cache/shared/2/photo.jpg"}, []string{"bad.jpg"}, []string{"permission denied"})
 		deliver(encodeEvent(func(w *wire.Writer) {
 			w.Uvarint(wire.EventOpenURLs)
 			w.Strings([]string{"file:///cache/shared/a%20b.txt"})
@@ -92,8 +97,12 @@ func TestOpenShare(t *testing.T) {
 	if err := mygo.App.Run(); err != nil {
 		t.Fatal(err)
 	}
-	want := []mygo.IncomingShare{{Text: "title", URL: "https://example.com"}, {Text: "caption"}, {Text: "caption"}}
-	if !slices.Equal(got, want) || !slices.Equal(once, []string{"title"}) || !slices.Equal(files, []string{"/cache/shared/a b.txt"}) {
+	want := []mygo.IncomingShare{
+		{Subject: "Article Title", Text: "title", URL: "https://example.com", Files: []string{"/cache/shared/1/a.jpg", "/cache/shared/1/b.png"}},
+		{Text: "caption"},
+		{Files: []string{"/cache/shared/2/photo.jpg"}, FileErrors: []mygo.ShareFileError{{Name: "bad.jpg", Error: "permission denied"}}},
+	}
+	if !reflect.DeepEqual(got, want) || !slices.Equal(once, []string{"title"}) || !slices.Equal(files, []string{"/cache/shared/a b.txt"}) {
 		t.Fatalf("shares %+v, before removal %q, files %q", got, once, files)
 	}
 }

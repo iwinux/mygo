@@ -456,10 +456,31 @@ func androidManifest(c *Config, plugins mobilePlugins) []byte {
 			mimeFilter(action, mimeType)
 		}
 	}
+	var receiveFileMIMEs []string
+	seenReceiveFiles := make(map[string]bool)
+	for _, mimeType := range c.Android.ReceiveSharedFiles {
+		if mimeType == "" || seenReceiveFiles[mimeType] {
+			continue
+		}
+		seenReceiveFiles[mimeType] = true
+		receiveFileMIMEs = append(receiveFileMIMEs, mimeType)
+		if !shareMIMEs[mimeType] {
+			shareMIMEs[mimeType] = true
+			for _, action := range []string{"android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"} {
+				mimeFilter(action, mimeType)
+			}
+		}
+	}
 	if c.Android.ReceiveSharedText && !shareMIMEs["text/plain"] {
 		mimeFilter("android.intent.action.SEND", "text/plain")
 	}
 	b.WriteString("        </activity>\n")
+	if len(receiveFileMIMEs) > 0 {
+		fmt.Fprintf(&b, `        <meta-data
+            android:name="dev.mygo.receiveSharedFiles"
+            android:value="%s" />
+`, xmlEscape(strings.Join(receiveFileMIMEs, ",")))
+	}
 	if alias != "" {
 		fmt.Fprintf(&b, `        <activity-alias
             android:name=%q

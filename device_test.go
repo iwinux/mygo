@@ -4,8 +4,10 @@ package mygo
 
 import (
 	"errors"
-	"slices"
+	"reflect"
 	"testing"
+
+	"github.com/egoist/mygo/internal/mobile/share"
 )
 
 // TestDeviceOnDesktop checks what the things a device held in the hand has
@@ -48,30 +50,47 @@ func TestDeviceOnDesktop(t *testing.T) {
 }
 
 // Shared text stays intact. Only a separate web link or a whole URL fills
-// URL, and an empty share or a removed listener delivers nothing.
+// URL; Subject is trimmed; files and copy errors deliver even without text;
+// and an empty share (even with a subject) or a removed listener delivers nothing.
 func TestOnOpenShare(t *testing.T) {
 	var got []IncomingShare
 	off := App.OnOpenShare(func(s IncomingShare) { got = append(got, s) })
 	defer off()
 	onMain(func() {
-		openShare("", "")
-		openShare("  ", "content://provider/file")
-		openShare("  https://example.com/a%20b  ", "")
-		openShare("https://example.com/a and more", "")
-		openShare("title", "http://example.org")
-		openShare("", "https://example.org")
-		openShare("https://", "")
+		openShare(share.Event{})
+		openShare(share.Event{Subject: "Ignored subject"})
+		openShare(share.Event{Text: "  ", URL: "content://provider/file"})
+		openShare(share.Event{Subject: "  Page Title  ", Text: "  https://example.com/a%20b  "})
+		openShare(share.Event{Text: "https://example.com/a and more"})
+		openShare(share.Event{Subject: "Note", Text: "title", URL: "http://example.org"})
+		openShare(share.Event{URL: "https://example.org"})
+		openShare(share.Event{Text: "https://"})
+		openShare(share.Event{
+			Subject: "  Trip  ",
+			Text:    "caption",
+			Files:   []string{"/cache/shared/1/a.jpg", "/cache/shared/1/b.png"},
+		})
+		openShare(share.Event{
+			Files:      []string{"/cache/shared/2/ok.jpg"},
+			FileErrors: []share.FileError{{Name: "bad.jpg", Error: "permission denied"}},
+		})
+		openShare(share.Event{
+			FileErrors: []share.FileError{{Name: "only.jpg", Error: "cannot open"}},
+		})
 		off()
-		openShare("another", "")
+		openShare(share.Event{Text: "another"})
 	})
 	want := []IncomingShare{
-		{Text: "  https://example.com/a%20b  ", URL: "https://example.com/a%20b"},
+		{Subject: "Page Title", Text: "  https://example.com/a%20b  ", URL: "https://example.com/a%20b"},
 		{Text: "https://example.com/a and more"},
-		{Text: "title", URL: "http://example.org"},
+		{Subject: "Note", Text: "title", URL: "http://example.org"},
 		{URL: "https://example.org"},
 		{Text: "https://"},
+		{Subject: "Trip", Text: "caption", Files: []string{"/cache/shared/1/a.jpg", "/cache/shared/1/b.png"}},
+		{Files: []string{"/cache/shared/2/ok.jpg"}, FileErrors: []ShareFileError{{Name: "bad.jpg", Error: "permission denied"}}},
+		{FileErrors: []ShareFileError{{Name: "only.jpg", Error: "cannot open"}}},
 	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("shares = %+v, want %+v", got, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("shares = %+v\nwant   = %+v", got, want)
 	}
 }
