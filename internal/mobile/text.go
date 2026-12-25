@@ -157,6 +157,14 @@ func RegisterFont(data []byte, family string) (string, error) {
 	return r.Family, errorOf(r.Error)
 }
 
+// CheckFontFamilies returns which of names the Android host resolves as a
+// system typeface and whether each is monospaced.
+func CheckFontFamilies(names []string) (resolved []string, monospaced []bool, ok bool) {
+	var r wire.CheckFontFamiliesReply
+	ok = textCall(&wire.CheckFontFamilies{Names: names}, &r)
+	return r.Names, r.Monospaced, ok
+}
+
 // registerEarlyFonts hands the host the fonts registered before it was
 // there. The app had no error from RegisterFont for them, so one the host
 // gives goes to the system's log.

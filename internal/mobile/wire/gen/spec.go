@@ -189,6 +189,8 @@ var calls = []msg{
 		reply: []field{f("Left", "int"), f("Top", "int"), f("Width", "int"), f("Height", "int"), f("Color", "bool"), f("Pixels", "bytes")}},
 	{name: "RegisterFont", doc: "adds a font file under Family, or its own family when empty", wait: true,
 		args: []field{f("Data", "bytes"), f("Family", "string")}, reply: []field{f("Family", "string"), f("Error", "string")}},
+	{name: "CheckFontFamilies", doc: "checks which of Names the Android host resolves as a system typeface and whether each is monospaced", wait: true,
+		args: []field{f("Names", "strings")}, reply: []field{f("Names", "strings"), f("Monospaced", "bools")}},
 	{name: "SetFrameRate", doc: "how many Frames a second come from now on while they follow each other, a whole fraction of the display's rate, or 0 for the display's own (platform.FrameRateSurface)",
 		args: []field{f("ID", "int"), f("FPS", "float")}},
 	{name: "SetTabTitle", doc: "a tab's title, which the bar shows", args: []field{f("ID", "int"), f("Index", "int"), f("Title", "string")}},

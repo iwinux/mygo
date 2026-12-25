@@ -1,6 +1,7 @@
 package text
 
 import (
+	"log"
 	"unicode/utf16"
 
 	"github.com/egoist/mygo/internal/mobile"
@@ -178,9 +179,14 @@ func (e *paintEngine) appFamilies() []FontFamily {
 	return out
 }
 
-// systemFamilies lists none: Android tells no families by name, only the
-// generic ones.
-func (e *paintEngine) systemFamilies() func() []FontFamily { return nil }
+// systemFamilies lists the named system families from Android's font
+// configuration files, kept when the host resolves them and marked
+// monospaced by measuring them on the host.
+func (e *paintEngine) systemFamilies() func() []FontFamily {
+	return func() []FontFamily {
+		return androidSystemFamilies(androidFontFiles, mobile.CheckFontFamilies, log.Printf)
+	}
+}
 
 // paintFonts are the fonts the engines registered with the host, whose
 // registry is the process's: a System New makes registers the app's fonts

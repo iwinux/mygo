@@ -93,23 +93,24 @@ const (
 	CallMeasureTextRun           = 87
 	CallDrawText                 = 88
 	CallRegisterFont             = 89
-	CallSetFrameRate             = 90
-	CallSetTabTitle              = 91
-	CallPresentSheet             = 92
-	CallDismissSheet             = 93
-	CallSetSheetDetent           = 94
-	CallSetTitleScroll           = 95
-	CallPictureInPicture         = 96
-	CallReleasePictureInPicture  = 97
-	CallTogglePictureInPicture   = 98
-	CallPictureInPictureRestored = 99
-	CallSetAppBadge              = 100
-	CallNewDataStore             = 101
-	CallCloseDataStore           = 102
-	CallListCookies              = 103
-	CallSetCookie                = 104
-	CallDeleteCookie             = 105
-	CallClearSiteData            = 106
+	CallCheckFontFamilies        = 90
+	CallSetFrameRate             = 91
+	CallSetTabTitle              = 92
+	CallPresentSheet             = 93
+	CallDismissSheet             = 94
+	CallSetSheetDetent           = 95
+	CallSetTitleScroll           = 96
+	CallPictureInPicture         = 97
+	CallReleasePictureInPicture  = 98
+	CallTogglePictureInPicture   = 99
+	CallPictureInPictureRestored = 100
+	CallSetAppBadge              = 101
+	CallNewDataStore             = 102
+	CallCloseDataStore           = 103
+	CallListCookies              = 104
+	CallSetCookie                = 105
+	CallDeleteCookie             = 106
+	CallClearSiteData            = 107
 )
 
 // Numbers of events.
@@ -1908,6 +1909,29 @@ type RegisterFontReply struct {
 func (m *RegisterFontReply) Decode(r *Reader) {
 	m.Family = r.String()
 	m.Error = r.String()
+}
+
+// CheckFontFamilies is checks which of Names the Android host resolves as a system typeface and whether each is monospaced.
+type CheckFontFamilies struct {
+	Names []string
+}
+
+func (m *CheckFontFamilies) Encode(w *Writer) {
+	w.Uvarint(CallCheckFontFamilies)
+	w.Strings(m.Names)
+}
+
+// Wait reports whether the caller waits for the host to run it.
+func (*CheckFontFamilies) Wait() bool { return true }
+
+type CheckFontFamiliesReply struct {
+	Names      []string
+	Monospaced []bool
+}
+
+func (m *CheckFontFamiliesReply) Decode(r *Reader) {
+	m.Names = r.Strings()
+	m.Monospaced = r.Bools()
 }
 
 // SetFrameRate is how many Frames a second come from now on while they follow each other, a whole fraction of the display's rate, or 0 for the display's own (platform.FrameRateSurface).

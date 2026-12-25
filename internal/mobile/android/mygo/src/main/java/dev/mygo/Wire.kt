@@ -1337,6 +1337,24 @@ class RegisterFontReply(
     }
 }
 
+class CheckFontFamiliesCall(
+    @JvmField var names: List<String> = emptyList(),
+) {
+    constructor(r: WireReader) : this() {
+        names = r.strings()
+    }
+}
+
+class CheckFontFamiliesReply(
+    @JvmField var names: List<String> = emptyList(),
+    @JvmField var monospaced: BooleanArray = BooleanArray(0),
+) {
+    fun encode(w: WireWriter) {
+        w.strings(names)
+        w.bools(monospaced)
+    }
+}
+
 class SetFrameRateCall(
     @JvmField var id: Long = 0L,
     @JvmField var fps: Double = 0.0,
@@ -1713,6 +1731,8 @@ interface HostCalls {
     fun drawText(c: DrawTextCall): DrawTextReply
     /** adds a font file under Family, or its own family when empty */
     fun registerFont(c: RegisterFontCall): RegisterFontReply
+    /** checks which of Names the Android host resolves as a system typeface and whether each is monospaced */
+    fun checkFontFamilies(c: CheckFontFamiliesCall): CheckFontFamiliesReply
     /** how many Frames a second come from now on while they follow each other, a whole fraction of the display's rate, or 0 for the display's own (platform.FrameRateSurface) */
     fun setFrameRate(c: SetFrameRateCall)
     /** a tab's title, which the bar shows */
@@ -1843,23 +1863,24 @@ fun dispatchCall(h: HostCalls, buf: ByteArray): ByteArray? {
         87 -> { h.measureTextRun(MeasureTextRunCall(r)).encode(w); return w.toByteArray() }
         88 -> { h.drawText(DrawTextCall(r)).encode(w); return w.toByteArray() }
         89 -> { h.registerFont(RegisterFontCall(r)).encode(w); return w.toByteArray() }
-        90 -> h.setFrameRate(SetFrameRateCall(r))
-        91 -> h.setTabTitle(SetTabTitleCall(r))
-        92 -> h.presentSheet(PresentSheetCall(r))
-        93 -> h.dismissSheet(DismissSheetCall(r))
-        94 -> h.setSheetDetent(SetSheetDetentCall(r))
-        95 -> h.setTitleScroll(SetTitleScrollCall(r))
-        96 -> h.pictureInPicture(PictureInPictureCall(r))
-        97 -> { h.releasePictureInPicture(ReleasePictureInPictureCall(r)).encode(w); return w.toByteArray() }
-        98 -> h.togglePictureInPicture(TogglePictureInPictureCall(r))
-        99 -> h.pictureInPictureRestored(PictureInPictureRestoredCall(r))
-        100 -> h.setAppBadge(SetAppBadgeCall(r))
-        101 -> { h.newDataStore(NewDataStoreCall(r)).encode(w); return w.toByteArray() }
-        102 -> h.closeDataStore(CloseDataStoreCall(r))
-        103 -> h.listCookies(ListCookiesCall(r))
-        104 -> h.setCookie(SetCookieCall(r))
-        105 -> h.deleteCookie(DeleteCookieCall(r))
-        106 -> h.clearSiteData(ClearSiteDataCall(r))
+        90 -> { h.checkFontFamilies(CheckFontFamiliesCall(r)).encode(w); return w.toByteArray() }
+        91 -> h.setFrameRate(SetFrameRateCall(r))
+        92 -> h.setTabTitle(SetTabTitleCall(r))
+        93 -> h.presentSheet(PresentSheetCall(r))
+        94 -> h.dismissSheet(DismissSheetCall(r))
+        95 -> h.setSheetDetent(SetSheetDetentCall(r))
+        96 -> h.setTitleScroll(SetTitleScrollCall(r))
+        97 -> h.pictureInPicture(PictureInPictureCall(r))
+        98 -> { h.releasePictureInPicture(ReleasePictureInPictureCall(r)).encode(w); return w.toByteArray() }
+        99 -> h.togglePictureInPicture(TogglePictureInPictureCall(r))
+        100 -> h.pictureInPictureRestored(PictureInPictureRestoredCall(r))
+        101 -> h.setAppBadge(SetAppBadgeCall(r))
+        102 -> { h.newDataStore(NewDataStoreCall(r)).encode(w); return w.toByteArray() }
+        103 -> h.closeDataStore(CloseDataStoreCall(r))
+        104 -> h.listCookies(ListCookiesCall(r))
+        105 -> h.setCookie(SetCookieCall(r))
+        106 -> h.deleteCookie(DeleteCookieCall(r))
+        107 -> h.clearSiteData(ClearSiteDataCall(r))
     }
     return null
 }

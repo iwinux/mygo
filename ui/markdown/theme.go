@@ -107,6 +107,8 @@ type Color = style.Color
 
 // HeadingStyle is how headings of one level look.
 type HeadingStyle struct {
+	// Font is their family: Theme.Font when empty.
+	Font string
 	// Size is their size in ems, and Weight their weight.
 	Size   float32
 	Weight style.Weight
@@ -232,6 +234,11 @@ func resolve(th *Theme, def *Theme) Theme {
 		if out.InlineCodeSize == 0 {
 			out.InlineCodeSize = out.CodeSize
 		}
+		for i := range out.Headings {
+			if out.Headings[i].Font == "" {
+				out.Headings[i].Font = out.Font
+			}
+		}
 		return out
 	}
 	out := *th
@@ -271,6 +278,7 @@ func resolve(th *Theme, def *Theme) Theme {
 	f(&out.ItemSpacing, def.ItemSpacing)
 	for i := range out.Headings {
 		h, d := &out.Headings[i], def.Headings[i]
+		s(&h.Font, out.Font)
 		f(&h.Size, d.Size)
 		if h.Weight == 0 {
 			h.Weight = d.Weight

@@ -918,4 +918,5 @@ final class Host: NSObject, HostCalls, UNUserNotificationCenterDelegate, UIDocum
     func measureTextRun(_ c: MeasureTextRunCall) -> MeasureTextRunReply { MeasureTextRunReply() }
     func drawText(_ c: DrawTextCall) -> DrawTextReply { DrawTextReply() }
     func registerFont(_ c: RegisterFontCall) -> RegisterFontReply { RegisterFontReply() }
+    func checkFontFamilies(_ c: CheckFontFamiliesCall) -> CheckFontFamiliesReply { CheckFontFamiliesReply() }
 }

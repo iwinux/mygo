@@ -1320,6 +1320,24 @@ public struct RegisterFontReply {
     }
 }
 
+public struct CheckFontFamiliesCall {
+    public var names: [String] = []
+    public init() {}
+    init(_ r: inout WireReader) {
+        names = r.strings()
+    }
+}
+
+public struct CheckFontFamiliesReply {
+    public var names: [String] = []
+    public var monospaced: [Bool] = []
+    public init() {}
+    func encode(_ w: inout WireWriter) {
+        w.strings(names)
+        w.bools(monospaced)
+    }
+}
+
 public struct SetFrameRateCall {
     public var id: Int = 0
     public var fps: Double = 0
@@ -1697,6 +1715,8 @@ public protocol HostCalls: AnyObject {
     func drawText(_ c: DrawTextCall) -> DrawTextReply
     /// adds a font file under Family, or its own family when empty
     func registerFont(_ c: RegisterFontCall) -> RegisterFontReply
+    /// checks which of Names the Android host resolves as a system typeface and whether each is monospaced
+    func checkFontFamilies(_ c: CheckFontFamiliesCall) -> CheckFontFamiliesReply
     /// how many Frames a second come from now on while they follow each other, a whole fraction of the display's rate, or 0 for the display's own (platform.FrameRateSurface)
     func setFrameRate(_ c: SetFrameRateCall)
     /// a tab's title, which the bar shows
@@ -2006,54 +2026,57 @@ public func dispatchCall(_ h: HostCalls, _ buf: UnsafeRawBufferPointer) -> [UInt
         h.registerFont(RegisterFontCall(&r)).encode(&w)
         return w.buf
     case 90:
+        h.checkFontFamilies(CheckFontFamiliesCall(&r)).encode(&w)
+        return w.buf
+    case 91:
         h.setFrameRate(SetFrameRateCall(&r))
         return nil
-    case 91:
+    case 92:
         h.setTabTitle(SetTabTitleCall(&r))
         return nil
-    case 92:
+    case 93:
         h.presentSheet(PresentSheetCall(&r))
         return nil
-    case 93:
+    case 94:
         h.dismissSheet(DismissSheetCall(&r))
         return nil
-    case 94:
+    case 95:
         h.setSheetDetent(SetSheetDetentCall(&r))
         return nil
-    case 95:
+    case 96:
         h.setTitleScroll(SetTitleScrollCall(&r))
         return nil
-    case 96:
+    case 97:
         h.pictureInPicture(PictureInPictureCall(&r))
         return nil
-    case 97:
+    case 98:
         h.releasePictureInPicture(ReleasePictureInPictureCall(&r)).encode(&w)
         return w.buf
-    case 98:
+    case 99:
         h.togglePictureInPicture(TogglePictureInPictureCall(&r))
         return nil
-    case 99:
+    case 100:
         h.pictureInPictureRestored(PictureInPictureRestoredCall(&r))
         return nil
-    case 100:
+    case 101:
         h.setAppBadge(SetAppBadgeCall(&r))
         return nil
-    case 101:
+    case 102:
         h.newDataStore(NewDataStoreCall(&r)).encode(&w)
         return w.buf
-    case 102:
+    case 103:
         h.closeDataStore(CloseDataStoreCall(&r))
         return nil
-    case 103:
+    case 104:
         h.listCookies(ListCookiesCall(&r))
         return nil
-    case 104:
+    case 105:
         h.setCookie(SetCookieCall(&r))
         return nil
-    case 105:
+    case 106:
         h.deleteCookie(DeleteCookieCall(&r))
         return nil
-    case 106:
+    case 107:
         h.clearSiteData(ClearSiteDataCall(&r))
         return nil
     default:

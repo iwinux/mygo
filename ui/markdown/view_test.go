@@ -340,7 +340,8 @@ func spansOf(t *testing.T, src string, o *Options) []linkedSpan {
 			r := newRow(st.keyOf(i))
 			base := spanStyle{}
 			if k == parser.Heading {
-				base.size = st.th.em(st.th.Headings[st.doc.Block(i).Level-1].Size)
+				h := st.th.Headings[st.doc.Block(i).Level-1]
+				base.size, base.font = st.th.em(h.Size), h.Font
 			}
 			st.syncPara(r, i, base)
 			from := 0

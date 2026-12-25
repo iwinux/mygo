@@ -512,10 +512,19 @@ func (st *viewState) wear(t *ui.Theme) bool {
 	if w := wornOf(t); w != st.worn {
 		st.worn = w
 		th := resolve(st.o.Theme, DefaultTheme(t))
-		if th.Font != st.th.Font || th.FontSize != st.th.FontSize || th.CodeBlockRadius != st.th.CodeBlockRadius {
+		if th.Font != st.th.Font || th.FontSize != st.th.FontSize || th.CodeBlockRadius != st.th.CodeBlockRadius || headingFontsDiffer(th.Headings, st.th.Headings) {
 			st.th = th
 			st.gen++
 			st.tick.Update(func(n int) int { return n + 1 })
+			return true
+		}
+	}
+	return false
+}
+
+func headingFontsDiffer(a, b [6]HeadingStyle) bool {
+	for i := range a {
+		if a[i].Font != b[i].Font {
 			return true
 		}
 	}
@@ -941,7 +950,7 @@ func (st *viewState) syncRow(r *blockRow, j int, tight bool, base spanStyle) {
 	case parser.Heading:
 		h := th.Headings[b.Level-1]
 		s := base
-		s.weight, s.size, s.color = h.Weight, th.em(h.Size), h.Color
+		s.weight, s.size, s.color, s.font = h.Weight, th.em(h.Size), h.Color, h.Font
 		st.syncPara(r, j, s)
 	case parser.CodeBlock, parser.Frontmatter:
 		st.syncCode(r, j)
@@ -1658,7 +1667,7 @@ func (st *viewState) content(c *ui.Context, r *blockRow) {
 		st.text(r, style.Attr{})
 	case parser.Heading:
 		h := th.Headings[r.key.level-1]
-		s := style.Of(style.FontSize(th.em(h.Size)), style.FontWeight(h.Weight), style.TextColor(h.Color))
+		s := style.Of(opt(h.Font != "", style.Font(h.Font)), style.FontSize(th.em(h.Size)), style.FontWeight(h.Weight), style.TextColor(h.Color))
 		// Assistive technology reads a heading of its level.
 		heading := func() { st.text(r, s).Role(ui.RoleHeading).Level(r.key.level) }
 		if !h.Rule {
