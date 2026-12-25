@@ -6,23 +6,35 @@ import "github.com/egoist/mygo/internal/platform"
 // FingerUp lifts it: a press that moves pans what scrolls under it, and
 // lifted as it moves it flings it on, which advancing the clock (Advance)
 // shows. The window follows fingers from the first, as a phone's does.
-func (t *Tester) FingerDown(p Point) {
-	t.e.enableTouch()
-	t.e.event(platform.SurfaceEvent{Kind: platform.PointerMove, X: float64(p.X), Y: float64(p.Y), Touch: true, Pointer: platform.PointerTouch})
-	t.e.event(platform.SurfaceEvent{Kind: platform.PointerDown, X: float64(p.X), Y: float64(p.Y), Clicks: 1, Touch: true, Pointer: platform.PointerTouch})
-	t.Frame()
-}
+func (t *Tester) FingerDown(p Point) { t.Finger(0, TouchBegan, p) }
 
 // FingerMove moves the finger on the screen to p.
-func (t *Tester) FingerMove(p Point) {
-	t.send(platform.SurfaceEvent{Kind: platform.PointerMove, X: float64(p.X), Y: float64(p.Y), Touch: true, Pointer: platform.PointerTouch})
-}
+func (t *Tester) FingerMove(p Point) { t.Finger(0, TouchMoved, p) }
 
 // FingerUp lifts the finger at p.
-func (t *Tester) FingerUp(p Point) {
-	t.e.event(platform.SurfaceEvent{Kind: platform.PointerUp, X: float64(p.X), Y: float64(p.Y), Clicks: 1, Touch: true, Pointer: platform.PointerTouch})
-	t.e.event(platform.SurfaceEvent{Kind: platform.PointerLeave, Touch: true})
-	t.Frame()
+func (t *Tester) FingerUp(p Point) { t.Finger(0, TouchEnded, p) }
+
+// Finger sends a touch pointer event for finger id: TouchBegan lands it at p,
+// TouchMoved moves it there, TouchEnded lifts it, and TouchCanceled ends it
+// as the system taking it away.
+func (t *Tester) Finger(id uint64, phase TouchPhase, p Point) {
+	switch phase {
+	case TouchBegan:
+		t.e.enableTouch()
+		t.e.event(platform.SurfaceEvent{Kind: platform.PointerMove, ID: id, X: float64(p.X), Y: float64(p.Y), Touch: true, Pointer: platform.PointerTouch})
+		t.e.event(platform.SurfaceEvent{Kind: platform.PointerDown, ID: id, X: float64(p.X), Y: float64(p.Y), Clicks: 1, Touch: true, Pointer: platform.PointerTouch})
+		t.Frame()
+	case TouchMoved:
+		t.send(platform.SurfaceEvent{Kind: platform.PointerMove, ID: id, X: float64(p.X), Y: float64(p.Y), Touch: true, Pointer: platform.PointerTouch})
+	case TouchEnded:
+		t.e.event(platform.SurfaceEvent{Kind: platform.PointerUp, ID: id, X: float64(p.X), Y: float64(p.Y), Clicks: 1, Touch: true, Pointer: platform.PointerTouch})
+		t.e.event(platform.SurfaceEvent{Kind: platform.PointerLeave, ID: id, Touch: true})
+		t.Frame()
+	case TouchCanceled:
+		t.e.event(platform.SurfaceEvent{Kind: platform.PointerCancel, ID: id, Touch: true, Pointer: platform.PointerTouch, Canceled: true})
+		t.e.event(platform.SurfaceEvent{Kind: platform.PointerLeave, ID: id, Touch: true})
+		t.Frame()
+	}
 }
 
 // CancelPress ends the pointer's press as the system does when it takes

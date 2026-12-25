@@ -56,6 +56,13 @@ type selScope struct {
 	// edge is set while the pointer selects. Each press has its own
 	// scroller so a pending step cannot follow a later drag.
 	edge *edgeScroll
+	// touchSaved holds the selection and focus before a touch press so a
+	// PointerCancel restores them unchanged.
+	touchSaved              bool
+	savedAnchor, savedCaret textPoint
+	savedFinger             bool
+	savedFocus              nodeID
+	savedFocusGen           uint32
 	// goalX is the x Up and Down keep, in the window, while goal says.
 	goalX float32
 	goal  bool
@@ -451,20 +458,37 @@ func (sc *selScope) pointer(ev PointerEvent) {
 		if at.id == 0 {
 			return
 		}
+		if ev.Pointer == PointerTouch {
+			sc.touchSaved = true
+			sc.savedAnchor, sc.savedCaret, sc.savedFinger = sc.anchor, sc.caret, sc.finger
+			sc.savedFocus, sc.savedFocusGen = e.focused, 0
+			if e.focused != 0 {
+				sc.savedFocusGen = e.n(e.focused).gen
+			}
+		} else {
+			sc.touchSaved = false
+		}
 		// The text pressed takes the focus, as before 1.0, and assistive
 		// technology reads it; the container takes its keys (key).
 		sc.e.setFocus(at.id, false)
 		if ev.Mods&Shift == 0 || sc.index(sc.anchor.id) < 0 {
 			sc.anchor = at
 		}
-		sc.caret, sc.unit, sc.goal = at, max(1, min(ev.Clicks, 3)), false
+		sc.unit = max(1, min(ev.Clicks, 3))
+		sc.caret, sc.goal = at, false
 		sc.finger = ev.Pointer == PointerTouch
 		if sc.unit > 1 {
 			a, b := sc.unitAt(at, sc.unit)
 			sc.anchor, sc.caret = textPoint{at.id, a}, textPoint{at.id, b}
 		}
 		sc.start = [2]textPoint{sc.anchor, sc.caret}
-		sc.edge = &edgeScroll{}
+		if ev.Pointer != PointerTouch || sc.unit > 1 {
+			// A finger that presses once pans, or long-presses to select; its
+			// moves do not drag a selection.
+			sc.edge = &edgeScroll{}
+		} else {
+			sc.edge = nil
+		}
 		sc.sync()
 	case PointerMove:
 		edge := sc.edge
@@ -474,6 +498,20 @@ func (sc *selScope) pointer(ev PointerEvent) {
 		sc.dragTo(p)
 		edge.drag(e, sc.around, sc.id, p, func() bool { return sc.edge == edge }, sc.dragTo)
 	case PointerRelease, PointerCancel:
+		if ev.Kind == PointerCancel && sc.touchSaved {
+			// The system took the finger: what it selected goes, and the
+			// selection and focus before it come back.
+			sc.touchSaved, sc.edge = false, nil
+			sc.anchor, sc.caret, sc.finger = sc.savedAnchor, sc.savedCaret, sc.savedFinger
+			if sc.savedFocus == 0 {
+				e.setFocus(0, false)
+			} else if e.alive(sc.savedFocus, sc.savedFocusGen) {
+				e.setFocus(sc.savedFocus, false)
+			}
+			sc.sync()
+			return
+		}
+		sc.touchSaved = false
 		if sc.edge != nil {
 			sc.edge = nil
 			sc.sync()
@@ -533,6 +571,13 @@ type edgeScroll struct {
 	at      Point
 	timer   func()
 	waiting bool
+}
+
+func (s *edgeScroll) stop() {
+	if s.timer != nil {
+		s.timer()
+		s.timer = nil
+	}
 }
 
 // drag edge-scrolls per axis from from() up through scope, stopping after
