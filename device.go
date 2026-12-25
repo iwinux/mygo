@@ -145,8 +145,9 @@ type IncomingShare struct {
 	URL string
 	// Files are the local paths of shared files copied into the app's cache
 	// for MIME types declared in android.receiveSharedFiles. The copies live
-	// until the next app start, when copies from earlier processes are
-	// removed, so copy anything the app needs to keep.
+	// in the app's cache: MyGo removes them at the next app start and Android
+	// may clear them earlier under storage pressure, so copy anything the app
+	// needs to keep.
 	Files []string
 	// FileErrors reports any shared files matching android.receiveSharedFiles
 	// that could not be copied, and, when android.receiveSharedFiles is set,

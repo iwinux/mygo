@@ -490,13 +490,17 @@ type Android struct {
 type receiveSharedFiles []string
 
 func (r *receiveSharedFiles) UnmarshalJSON(b []byte) error {
-	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+	trimmed := bytes.TrimSpace(b)
+	if bytes.Equal(trimmed, []byte("null")) {
 		*r = nil
 		return nil
 	}
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return errors.New("android.receiveSharedFiles: must be an array of MIME types")
+	}
 	var raw []json.RawMessage
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return fmt.Errorf("android.receiveSharedFiles: expected a list of MIME types: %w", err)
+	if err := json.Unmarshal(trimmed, &raw); err != nil {
+		return fmt.Errorf("android.receiveSharedFiles: must be an array of MIME types: %w", err)
 	}
 	out := make(receiveSharedFiles, len(raw))
 	for i, elem := range raw {

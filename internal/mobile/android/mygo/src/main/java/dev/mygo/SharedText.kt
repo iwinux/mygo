@@ -86,7 +86,11 @@ internal fun unsupportedMimeReason(mime: String?): String {
  * unique name synchronously so copies created in this process are never
  * deleted, then deletes the staged directories via [runAsync].
  */
-internal fun cleanStaleSharedCache(cacheDir: File, runAsync: (() -> Unit) -> Unit) {
+internal fun cleanStaleSharedCache(
+    cacheDir: File,
+    logWarning: (String) -> Unit = { android.util.Log.w("mygo", it) },
+    runAsync: (() -> Unit) -> Unit,
+) {
     val stale = ArrayList<File>()
     cacheDir.listFiles()?.forEach { f ->
         if (f.name.startsWith(STALE_SHARED_PREFIX)) stale.add(f)
@@ -97,13 +101,18 @@ internal fun cleanStaleSharedCache(cacheDir: File, runAsync: (() -> Unit) -> Uni
         if (shared.renameTo(staged)) {
             stale.add(staged)
         } else {
-            shared.deleteRecursively()
+            logWarning("failed to stage stale share cache ${shared.path}")
+            if (!shared.deleteRecursively()) {
+                logWarning("failed to delete stale share cache ${shared.path}")
+            }
         }
     }
     if (stale.isNotEmpty()) {
         runAsync {
             for (dir in stale) {
-                dir.deleteRecursively()
+                if (!dir.deleteRecursively()) {
+                    logWarning("failed to delete stale share cache ${dir.path}")
+                }
             }
         }
     }

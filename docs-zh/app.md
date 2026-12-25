@@ -171,7 +171,7 @@ mygo.App.OnOpenShare(func(s mygo.IncomingShare) {
 
 `URL` 只接收 HTTP 或 HTTPS 链接。只有一段文字时，先从 Intent 的 data 中找有效链接，再从 `ClipData` 中找，取第一个。多段文字各自保留同一项中的链接。如果 `URL` 为空且整段文字是网址，`URL` 就是该网址。其余不同的链接单独触发回调，`Text` 为空。分享链接不会触发 `OnOpenURL`。
 
-匹配 `android.receiveSharedFiles` 的文件会先复制到每次分享独立的缓存目录中，再与文本、链接和主题一起在同一次回调的 `Files` 中送达（无文本或仅有主题时也会触发一次回调）。这些缓存副本会保留到下一次应用启动（届时会清理之前进程留下的副本），需要持久化的数据请自行复制。无法复制的匹配文件，以及在设置了 `android.receiveSharedFiles` 时 MIME 类型既不匹配 `android.receiveSharedFiles` 也不匹配 `fileAssociations` 的分享文件，都会连同显示名称和原因一起报告在 `FileErrors` 中，不会被静默丢弃。匹配 `fileAssociations` 的文件仍由 `OnOpenFile` 单独接收。
+匹配 `android.receiveSharedFiles` 的文件会先复制到每次分享独立的缓存目录中，再与文本、链接和主题一起在同一次回调的 `Files` 中送达（无文本或仅有主题时也会触发一次回调）。这些副本存放在应用的缓存中：MyGo 会在下一次应用启动时清理它们，Android 在存储空间紧张时也可能更早清除，需要保留的文件请自行复制。无法复制的匹配文件，以及在设置了 `android.receiveSharedFiles` 时 MIME 类型既不匹配 `android.receiveSharedFiles` 也不匹配 `fileAssociations` 的分享文件，都会连同显示名称和原因一起报告在 `FileErrors` 中，不会被静默丢弃。匹配 `fileAssociations` 的文件仍由 `OnOpenFile` 单独接收。
 
 ## 最近使用的文稿
 
