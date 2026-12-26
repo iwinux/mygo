@@ -30,11 +30,11 @@ import kotlin.math.round
  * as TextLine measures and draws a span (getRunAdvance, drawTextRun).
  */
 object Text {
-    // The faces the app registered under each family, a weight and style each.
+    // The faces the app registered under each lowercased family, a weight and style each.
     private val registered = HashMap<String, ArrayList<Typeface>>()
     // File-backed system font faces indexed by lowercased family name.
     private val systemFonts = HashMap<String, ArrayList<SystemFontFace>>()
-    private val faces = HashMap<String, Typeface>()
+    private val typefaceCache = TypefaceCache<Typeface>()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     private val bounds = Rect()
     private val inkPath = Path()
@@ -56,7 +56,7 @@ object Text {
         bitmap = null
         canvas = null
         pixelBuf = null
-        faces.clear()
+        typefaceCache.clearAll()
     }
 
     private val systemMono: Typeface by lazy {
@@ -108,11 +108,6 @@ object Text {
         return wi > 0f && abs(ww - wi) < 0.5f
     }
 
-    private data class ResolvedTypeface(
-        val typeface: Typeface,
-        val variableWeightApplied: Boolean = false,
-    )
-
     private fun resolveNamedSystem(name: String): Typeface? {
         Typeface.create(name, Typeface.NORMAL).takeIf { it != Typeface.DEFAULT }?.let { return it }
         val lower = name.lowercase(Locale.ROOT)
@@ -122,7 +117,7 @@ object Text {
         return null
     }
 
-    private fun resolveSystemFile(name: String, weight: Int, italic: Boolean): ResolvedTypeface? {
+    private fun resolveSystemFile(name: String, weight: Int, italic: Boolean): ResolvedTypeface<Typeface>? {
         val list = systemFonts[name.lowercase(Locale.ROOT)] ?: return null
         if (list.isEmpty()) return null
         val face = pickSystemFace(list, weight, italic)
@@ -142,7 +137,7 @@ object Text {
         return ResolvedTypeface(tf, variableWeightApplied = face.isVariableWeight && builtWeight >= 600)
     }
 
-    private fun resolveSystem(name: String, weight: Int, italic: Boolean): ResolvedTypeface? = when (name.lowercase(Locale.ROOT)) {
+    private fun resolveSystem(name: String, weight: Int, italic: Boolean): ResolvedTypeface<Typeface>? = when (name.lowercase(Locale.ROOT)) {
         "sans-serif" -> ResolvedTypeface(Typeface.SANS_SERIF)
         "serif" -> ResolvedTypeface(Typeface.SERIF)
         "monospace" -> ResolvedTypeface(systemMono)
@@ -150,31 +145,33 @@ object Text {
             ?: resolveSystemFile(name, weight, italic)
     }
 
-    /** The typeface of a CSS-like list of families, at a weight. */
-    private fun typeface(families: String, weight: Long, italic: Boolean): Typeface {
-        val key = "$families|$weight|$italic"
-        faces[key]?.let { return it }
-        val w = weight.toInt().coerceIn(1, 1000)
-        var variableWeighted = false
-        val base = pickFamily(families) { f ->
-            registered[f]?.let { nearest(it, weight, italic) } ?: when (f.lowercase(Locale.ROOT)) {
-                "system-ui", "ui-sans-serif", "-apple-system" -> Typeface.SANS_SERIF
-                "ui-serif" -> Typeface.SERIF
-                "ui-monospace" -> systemMono
-                else -> resolveSystem(f, w, italic)?.also { variableWeighted = it.variableWeightApplied }?.typeface
-            }
-        }
-        val face = if (Build.VERSION.SDK_INT >= 28) {
-            Typeface.create(base ?: Typeface.SANS_SERIF, w, italic)
+    private fun resolveGeneric(name: String): Typeface? = when (name.lowercase(Locale.ROOT)) {
+        "system-ui", "ui-sans-serif", "-apple-system" -> Typeface.SANS_SERIF
+        "ui-serif" -> Typeface.SERIF
+        "ui-monospace" -> systemMono
+        else -> null
+    }
+
+    private fun styleTypeface(base: Typeface?, weight: Int, italic: Boolean, variableWeighted: Boolean): Typeface =
+        if (Build.VERSION.SDK_INT >= 28) {
+            Typeface.create(base ?: Typeface.SANS_SERIF, weight, italic)
         } else {
             val bold = if (weight >= 600 && !variableWeighted) Typeface.BOLD else 0
             val ital = if (italic) Typeface.ITALIC else 0
             Typeface.create(base ?: Typeface.SANS_SERIF, bold or ital)
         }
-        if (faces.size > 256) faces.clear()
-        faces[key] = face
-        return face
-    }
+
+    /** The typeface of a CSS-like list of families, at a weight. */
+    private fun typeface(families: String, weight: Long, italic: Boolean): Typeface =
+        typefaceCache.typeface(
+            families = families,
+            weight = weight,
+            italic = italic,
+            resolveRegistered = { f, w, i -> registered[f.lowercase(Locale.ROOT)]?.let { nearest(it, w, i) } },
+            resolveGeneric = ::resolveGeneric,
+            buildSystem = ::resolveSystem,
+            style = ::styleTypeface,
+        )
 
     /**
      * The face of a family nearest a weight and style: Android makes it
@@ -405,8 +402,8 @@ object Text {
             val face = Typeface.createFromFile(f)
             f.delete()
             val family = c.family.ifEmpty { "font${registered.size + 1}" }
-            registered.getOrPut(family) { ArrayList() }.add(face)
-            faces.clear()
+            registered.getOrPut(family.lowercase(Locale.ROOT)) { ArrayList() }.add(face)
+            typefaceCache.clearFaces()
             r.family = family
         } catch (e: Exception) {
             r.error = "mygo: ${e.message}"
@@ -420,7 +417,13 @@ object Text {
         val names = ArrayList<String>(c.names.size)
         val mono = ArrayList<Boolean>(c.names.size)
         for (name in c.names) {
-            val tf = resolveSystem(name, 400, false)?.typeface ?: continue
+            val tf = typefaceCache.checkFamily(
+                name = name,
+                hasRegistered = { registered.containsKey(it.lowercase(Locale.ROOT)) },
+                resolveGeneric = ::resolveGeneric,
+                buildSystem = ::resolveSystem,
+                style = ::styleTypeface,
+            ) ?: continue
             names.add(name)
             mono.add(isMonospaced(tf))
         }
@@ -492,7 +495,7 @@ object Text {
     @Synchronized
     fun registerSystemFonts(c: RegisterSystemFontsCall): RegisterSystemFontsReply {
         systemFonts.clear()
-        faces.clear()
+        typefaceCache.clearAll()
         val n = minOf(c.families.size, c.paths.size)
         for (i in 0 until n) {
             val family = c.families[i]
@@ -510,6 +513,97 @@ object Text {
             systemFonts.getOrPut(family.lowercase(Locale.ROOT)) { ArrayList() }.add(face)
         }
         return RegisterSystemFontsReply()
+    }
+}
+
+internal data class ResolvedTypeface<T>(
+    val typeface: T,
+    val variableWeightApplied: Boolean = false,
+)
+
+/**
+ * Caches resolved system typefaces (which survive app font registration) and
+ * composed family-list typefaces (cleared when app fonts change), so checking
+ * families and rendering them share the same cached typeface path.
+ */
+internal class TypefaceCache<T : Any>(
+    private val maxFaces: Int = 1024,
+    private val maxSystemFaces: Int = 1024,
+) {
+    private val faces = object : LinkedHashMap<String, T>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, T>?): Boolean =
+            size > maxFaces
+    }
+    private val systemFaces = object : LinkedHashMap<String, ResolvedTypeface<T>?>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ResolvedTypeface<T>?>?): Boolean =
+            size > maxSystemFaces
+    }
+
+    fun clearFaces() {
+        faces.clear()
+    }
+
+    fun clearAll() {
+        faces.clear()
+        systemFaces.clear()
+    }
+
+    fun resolveSystem(
+        name: String,
+        weight: Int,
+        italic: Boolean,
+        build: (String, Int, Boolean) -> ResolvedTypeface<T>?,
+    ): ResolvedTypeface<T>? {
+        val key = "${name.lowercase(Locale.ROOT)}|$weight|$italic"
+        if (systemFaces.containsKey(key)) return systemFaces[key]
+        val resolved = build(name, weight, italic)
+        systemFaces[key] = resolved
+        return resolved
+    }
+
+    fun typeface(
+        families: String,
+        weight: Long,
+        italic: Boolean,
+        resolveRegistered: (String, Long, Boolean) -> T?,
+        resolveGeneric: (String) -> T?,
+        buildSystem: (String, Int, Boolean) -> ResolvedTypeface<T>?,
+        style: (T?, Int, Boolean, Boolean) -> T,
+    ): T {
+        val key = "$families|$weight|$italic"
+        faces[key]?.let { return it }
+        val w = weight.toInt().coerceIn(1, 1000)
+        var variableWeighted = false
+        val base = pickFamily(families) { f ->
+            resolveRegistered(f, weight, italic)
+                ?: resolveGeneric(f)
+                ?: resolveSystem(f, w, italic, buildSystem)?.also { variableWeighted = it.variableWeightApplied }?.typeface
+        }
+        val face = style(base, w, italic, variableWeighted)
+        faces[key] = face
+        return face
+    }
+
+    fun checkFamily(
+        name: String,
+        hasRegistered: (String) -> Boolean,
+        resolveGeneric: (String) -> T?,
+        buildSystem: (String, Int, Boolean) -> ResolvedTypeface<T>?,
+        style: (T?, Int, Boolean, Boolean) -> T,
+    ): T? {
+        val resolved = resolveSystem(name, 400, false, buildSystem) ?: return null
+        if (hasRegistered(name) || name.contains(',') || name.trim().trim('"', '\'') != name) {
+            return style(resolved.typeface, 400, false, resolved.variableWeightApplied)
+        }
+        return typeface(
+            families = name,
+            weight = 400L,
+            italic = false,
+            resolveRegistered = { _, _, _ -> null },
+            resolveGeneric = resolveGeneric,
+            buildSystem = buildSystem,
+            style = style,
+        )
     }
 }
 

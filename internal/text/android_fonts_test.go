@@ -589,6 +589,7 @@ func TestDiscoverAndroidSystemFontsGroupingAndMerge(t *testing.T) {
 
 func TestAndroidFontRegistryLazyAndFilter(t *testing.T) {
 	registered := []string{"Brand"}
+	xmlFamilies := []string{"sans-serif", "sans-serif-condensed", "cursive", "casual", "serif-monospace"}
 	for _, tc := range []struct {
 		family string
 		want   bool
@@ -598,16 +599,28 @@ func TestAndroidFontRegistryLazyAndFilter(t *testing.T) {
 		{"system-ui, sans-serif", false},
 		{"'ui-monospace', monospace", false},
 		{"Brand, sans-serif", false},
+		{"brand, sans-serif", false},
+		{"BRAND", false},
+		{"sans-serif-condensed", false},
+		{"Sans-Serif-Condensed, sans-serif", false},
+		{"cursive", false},
+		{"casual", false},
+		{"serif-monospace", false},
 		{"Ndot 55", true},
 		{"Inter, sans-serif", true},
 		{"Missing, 'NType 82'", true},
+		{"sans-serif-condensed, Ndot 55", true},
 	} {
-		if got := needsAndroidSystemFonts(tc.family, registered); got != tc.want {
+		if got := needsAndroidSystemFonts(tc.family, registered, xmlFamilies); got != tc.want {
 			t.Errorf("needsAndroidSystemFonts(%q) = %v, want %v", tc.family, got, tc.want)
 		}
 	}
 
 	dir := t.TempDir()
+	xmlPath := filepath.Join(dir, "fonts.xml")
+	if err := os.WriteFile(xmlPath, []byte(sampleAndroidFontsXML), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	goRegPath := filepath.Join(dir, "Go-Regular.ttf")
 	if err := os.WriteFile(goRegPath, goregular.TTF, 0o644); err != nil {
 		t.Fatal(err)
@@ -628,24 +641,83 @@ func TestAndroidFontRegistryLazyAndFilter(t *testing.T) {
 		return true
 	}
 
-	// Default and generic families do not trigger discovery.
-	reg.ensureFor("", registered, listFiles, register, func(string, ...any) {})
-	reg.ensureFor("system-ui, Brand", registered, listFiles, register, func(string, ...any) {})
+	// Default, generic, differently-cased registered, and fonts.xml families do not trigger discovery.
+	reg.ensureFor("", registered, []string{xmlPath}, listFiles, register, func(string, ...any) {})
+	reg.ensureFor("system-ui, Brand", registered, []string{xmlPath}, listFiles, register, func(string, ...any) {})
+	reg.ensureFor("brand, BRAND", registered, []string{xmlPath}, listFiles, register, func(string, ...any) {})
+	reg.ensureFor("sans-serif-condensed", registered, []string{xmlPath}, listFiles, register, func(string, ...any) {})
+	// Removing fonts.xml proves it was read once and cached on the registry.
+	if err := os.Remove(xmlPath); err != nil {
+		t.Fatal(err)
+	}
+	reg.ensureFor("cursive, casual, serif-monospace", registered, []string{xmlPath}, listFiles, register, func(string, ...any) {})
 	if listCalls != 0 || registerCalls != 0 {
-		t.Fatalf("generic/registered triggered discovery: list=%d register=%d", listCalls, registerCalls)
+		t.Fatalf("generic/registered/fonts.xml triggered discovery: list=%d register=%d", listCalls, registerCalls)
 	}
 
-	// Host unavailable: retries later instead of caching failure.
-	reg.ensureFor("Go", registered, listFiles, register, func(string, ...any) {})
+	// Unknown family triggers discovery; host unavailable retries later instead of caching failure.
+	reg.ensureFor("Go", registered, []string{xmlPath}, listFiles, register, func(string, ...any) {})
 	if listCalls != 1 || registerCalls != 0 {
 		t.Fatalf("while unavailable: list=%d register=%d", listCalls, registerCalls)
 	}
 
 	// Once host is ready, syncs once and caches.
 	hostReady = true
-	reg.ensureFor("Go", registered, listFiles, register, func(string, ...any) {})
-	reg.ensureFor("Ndot 55", registered, listFiles, register, func(string, ...any) {})
+	reg.ensureFor("Go", registered, []string{xmlPath}, listFiles, register, func(string, ...any) {})
+	reg.ensureFor("Ndot 55", registered, []string{xmlPath}, listFiles, register, func(string, ...any) {})
 	if listCalls != 2 || registerCalls != 1 {
 		t.Fatalf("after ready: list=%d register=%d, want 2, 1", listCalls, registerCalls)
+	}
+}
+
+func TestDiscoverAndroidSystemFontsCanonicalNameDeterministic(t *testing.T) {
+	dir := t.TempDir()
+	writeFont := func(filename, family string, weight int, italic bool) string {
+		var fsSel uint16
+		if italic {
+			fsSel = 1
+		}
+		data := sfntOf([]string{"OS/2", "name"}, map[string][]byte{
+			"OS/2": os2Of(uint16(weight), 5, fsSel),
+			"name": nameTableOf(nameSpec{3, 1, 16, family}, nameSpec{3, 1, 1, family}),
+		})
+		p := filepath.Join(dir, filename)
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// Weight 400 upright beats weight 700 upright regardless of enumeration order.
+	interBold := androidFontFile{Path: writeFont("Inter-Bold.ttf", "INTER", 700, false), TTCIndex: 0, Weight: 700}
+	interReg := androidFontFile{Path: writeFont("Inter-Regular.ttf", "Inter", 400, false), TTCIndex: 0, Weight: 400}
+
+	// Upright beats italic even when italic is at weight 400.
+	slantItal := androidFontFile{Path: writeFont("Slant-Italic.ttf", "SLANT", 400, true), TTCIndex: 0, Weight: 400, Italic: true}
+	slantMed := androidFontFile{Path: writeFont("Slant-Medium.ttf", "Slant", 500, false), TTCIndex: 0, Weight: 500}
+
+	// Equidistant weights (300 vs 500 upright) break ties stably.
+	equiLight := androidFontFile{Path: writeFont("Equi-Light.ttf", "Equi", 300, false), TTCIndex: 0, Weight: 300}
+	equiMed := androidFontFile{Path: writeFont("Equi-Medium.ttf", "EQUI", 500, false), TTCIndex: 0, Weight: 500}
+
+	// Identical weight and slant break ties stably.
+	sameA := androidFontFile{Path: writeFont("Same-A.ttf", "Same", 400, false), TTCIndex: 0, Weight: 400}
+	sameB := androidFontFile{Path: writeFont("Same-B.ttf", "SAME", 400, false), TTCIndex: 0, Weight: 400}
+
+	order1 := []androidFontFile{interBold, interReg, slantItal, slantMed, equiMed, equiLight, sameB, sameA}
+	order2 := []androidFontFile{interReg, interBold, slantMed, slantItal, equiLight, equiMed, sameA, sameB}
+
+	fams1, faces1 := discoverAndroidSystemFonts(order1, func(string, ...any) {})
+	fams2, faces2 := discoverAndroidSystemFonts(order2, func(string, ...any) {})
+
+	wantFamilies := []string{"Equi", "Inter", "Same", "Slant"}
+	if !slices.Equal(fams1, wantFamilies) {
+		t.Errorf("order1 families = %v, want %v", fams1, wantFamilies)
+	}
+	if !slices.Equal(fams2, wantFamilies) {
+		t.Errorf("order2 families = %v, want %v", fams2, wantFamilies)
+	}
+	if !slices.Equal(faces1, faces2) {
+		t.Errorf("faces differ between orders:\norder1 = %+v\norder2 = %+v", faces1, faces2)
 	}
 }
