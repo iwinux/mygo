@@ -120,4 +120,81 @@ class TextFamilyTest {
             root.deleteRecursively()
         }
     }
+
+    @Test fun checkFamilyAndTypefaceShareCacheAndSurviveRegisterFont() {
+        val cache = TypefaceCache<String>()
+        val registered = HashMap<String, String>()
+        val systemAvailable = setOf("Inter", "Ndot 55")
+        val buildCounts = HashMap<String, Int>()
+        val styleCounts = HashMap<String, Int>()
+
+        val buildSystem: (String, Int, Boolean) -> ResolvedTypeface<String>? = { name, weight, italic ->
+            val key = "${name.lowercase()}|$weight|$italic"
+            buildCounts[key] = (buildCounts[key] ?: 0) + 1
+            if (systemAvailable.any { it.equals(name, ignoreCase = true) }) {
+                ResolvedTypeface("sys:$name:$weight:$italic")
+            } else {
+                null
+            }
+        }
+        val style: (String?, Int, Boolean, Boolean) -> String = { base, weight, italic, _ ->
+            val out = "${base ?: "sans-serif"}@$weight:$italic"
+            styleCounts[out] = (styleCounts[out] ?: 0) + 1
+            out
+        }
+        val resolveGeneric: (String) -> String? = { null }
+        val resolveRegistered: (String, Long, Boolean) -> String? = { f, _, _ -> registered[f.lowercase()] }
+        val hasRegistered: (String) -> Boolean = { registered.containsKey(it.lowercase()) }
+
+        // First listing builds each resolved family once and caches misses too.
+        assertEquals("sys:Inter:400:false@400:false", cache.checkFamily("Inter", hasRegistered, resolveGeneric, buildSystem, style))
+        assertNull(cache.checkFamily("Missing", hasRegistered, resolveGeneric, buildSystem, style))
+        assertEquals(1, buildCounts["inter|400|false"])
+        assertEquals(1, buildCounts["missing|400|false"])
+        assertEquals(1, styleCounts["sys:Inter:400:false@400:false"])
+
+        // Rendering Inter at 400 upright hits the same faces cache entry directly.
+        assertEquals(
+            "sys:Inter:400:false@400:false",
+            cache.typeface("Inter", 400L, false, resolveRegistered, resolveGeneric, buildSystem, style),
+        )
+        assertEquals(1, buildCounts["inter|400|false"])
+        assertEquals(1, styleCounts["sys:Inter:400:false@400:false"])
+
+        // Second listing does not rebuild either resolved or missing families.
+        assertEquals("sys:Inter:400:false@400:false", cache.checkFamily("Inter", hasRegistered, resolveGeneric, buildSystem, style))
+        assertNull(cache.checkFamily("Missing", hasRegistered, resolveGeneric, buildSystem, style))
+        assertEquals(1, buildCounts["inter|400|false"])
+        assertEquals(1, buildCounts["missing|400|false"])
+        assertEquals(1, styleCounts["sys:Inter:400:false@400:false"])
+
+        // Rendering a family before listing populates the cache for checkFamily.
+        assertEquals(
+            "sys:Ndot 55:400:false@400:false",
+            cache.typeface("Ndot 55", 400L, false, resolveRegistered, resolveGeneric, buildSystem, style),
+        )
+        assertEquals("sys:Ndot 55:400:false@400:false", cache.checkFamily("Ndot 55", hasRegistered, resolveGeneric, buildSystem, style))
+        assertEquals(1, buildCounts["ndot 55|400|false"])
+        assertEquals(1, styleCounts["sys:Ndot 55:400:false@400:false"])
+
+        // RegisterFont clears faces (not systemFaces): re-listing does not rebuild system typefaces,
+        // and an app-registered family shadowing a system family still resolves to the app font.
+        registered["inter"] = "app:Inter"
+        cache.clearFaces()
+        assertEquals("sys:Inter:400:false@400:false", cache.checkFamily("Inter", hasRegistered, resolveGeneric, buildSystem, style))
+        assertEquals("sys:Ndot 55:400:false@400:false", cache.checkFamily("Ndot 55", hasRegistered, resolveGeneric, buildSystem, style))
+        assertNull(cache.checkFamily("Missing", hasRegistered, resolveGeneric, buildSystem, style))
+        assertEquals(1, buildCounts["inter|400|false"])
+        assertEquals(1, buildCounts["ndot 55|400|false"])
+        assertEquals(1, buildCounts["missing|400|false"])
+        assertEquals(
+            "app:Inter@400:false",
+            cache.typeface("Inter", 400L, false, resolveRegistered, resolveGeneric, buildSystem, style),
+        )
+
+        // clearAll (trim / registerSystemFonts) drops cached system typefaces too.
+        cache.clearAll()
+        assertEquals("sys:Ndot 55:400:false@400:false", cache.checkFamily("Ndot 55", hasRegistered, resolveGeneric, buildSystem, style))
+        assertEquals(2, buildCounts["ndot 55|400|false"])
+    }
 }

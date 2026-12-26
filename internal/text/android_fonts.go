@@ -339,20 +339,10 @@ func discoverAndroidSystemFonts(files []androidFontFile, logf func(string, ...an
 		italic      bool
 		variations  string
 	}
-	canonical := map[string]string{}
 	seenFace := map[faceKey]bool{}
-	var (
-		families []string
-		faces    []androidSystemFontFace
-	)
+	var faces []androidSystemFontFace
 	addFace := func(f androidFontFile, ot openTypeFace) {
 		lower := strings.ToLower(ot.family)
-		name, ok := canonical[lower]
-		if !ok {
-			name = ot.family
-			canonical[lower] = name
-			families = append(families, name)
-		}
 		weight := ot.weight
 		italic := ot.italic
 		if f.Weight > 0 {
@@ -372,7 +362,7 @@ func discoverAndroidSystemFonts(files []androidFontFile, logf func(string, ...an
 		}
 		seenFace[key] = true
 		faces = append(faces, androidSystemFontFace{
-			Family:     name,
+			Family:     ot.family,
 			Path:       f.Path,
 			TTCIndex:   ot.ttcIndex,
 			Weight:     weight,
@@ -398,6 +388,23 @@ func discoverAndroidSystemFonts(files []androidFontFile, logf func(string, ...an
 		}
 	}
 
+	// Pick each family's canonical display name deterministically from the
+	// face nearest weight 400 and upright, falling back to a stable order.
+	bestFace := make(map[string]androidSystemFontFace)
+	for _, face := range faces {
+		lower := strings.ToLower(face.Family)
+		if cur, ok := bestFace[lower]; !ok || compareCanonicalFace(face, cur) < 0 {
+			bestFace[lower] = face
+		}
+	}
+	families := make([]string, 0, len(bestFace))
+	for _, face := range bestFace {
+		families = append(families, face.Family)
+	}
+	for i := range faces {
+		faces[i].Family = bestFace[strings.ToLower(faces[i].Family)].Family
+	}
+
 	slices.SortFunc(families, func(a, b string) int {
 		return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
 	})
@@ -412,6 +419,25 @@ func discoverAndroidSystemFonts(files []androidFontFile, logf func(string, ...an
 		)
 	})
 	return families, faces
+}
+
+func compareCanonicalFace(a, b androidSystemFontFace) int {
+	return cmp.Or(
+		boolCompare(a.Italic, b.Italic),
+		cmp.Compare(absInt(a.Weight-400), absInt(b.Weight-400)),
+		cmp.Compare(a.Weight, b.Weight),
+		cmp.Compare(a.TTCIndex, b.TTCIndex),
+		strings.Compare(a.Path, b.Path),
+		strings.Compare(a.Variations, b.Variations),
+		strings.Compare(a.Family, b.Family),
+	)
+}
+
+func absInt(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
 }
 
 func boolCompare(a, b bool) int {
@@ -449,10 +475,17 @@ func mergeAndroidFontFamilies(xmlNames, fileFamilies []string) []string {
 	return out
 }
 
+func containsFold(list []string, target string) bool {
+	return slices.ContainsFunc(list, func(s string) bool {
+		return strings.EqualFold(s, target)
+	})
+}
+
 // needsAndroidSystemFonts reports whether a CSS-like family list mentions any
-// family that is neither a built-in generic nor an app-registered family, and
-// therefore may need file-backed system fonts registered with the host.
-func needsAndroidSystemFonts(families string, registered []string) bool {
+// family that is neither a built-in generic, an app-registered family, nor a
+// fonts.xml named family, and therefore may need file-backed system fonts
+// registered with the host.
+func needsAndroidSystemFonts(families string, registered, xmlFamilies []string) bool {
 	for raw := range strings.SplitSeq(families, ",") {
 		f := strings.Trim(strings.TrimSpace(raw), `"'`)
 		if f == "" {
@@ -462,7 +495,7 @@ func needsAndroidSystemFonts(families string, registered []string) bool {
 		case "system-ui", "ui-sans-serif", "-apple-system", "ui-serif", "ui-monospace", "sans-serif", "serif", "monospace":
 			continue
 		}
-		if slices.Contains(registered, f) {
+		if containsFold(registered, f) || containsFold(xmlFamilies, f) {
 			continue
 		}
 		return true
@@ -476,6 +509,15 @@ type androidFontRegistry struct {
 	done     atomic.Bool
 	mu       sync.Mutex
 	families []string
+	xmlOnce  sync.Once
+	xmlNames []string
+}
+
+func (r *androidFontRegistry) xmlFamilies(paths []string, logf func(string, ...any)) []string {
+	r.xmlOnce.Do(func() {
+		r.xmlNames = readAndroidFontFamilies(paths, logf)
+	})
+	return r.xmlNames
 }
 
 func (r *androidFontRegistry) sync(
@@ -510,11 +552,15 @@ func (r *androidFontRegistry) sync(
 func (r *androidFontRegistry) ensureFor(
 	family string,
 	registered []string,
+	xmlPaths []string,
 	listFiles func() ([]androidFontFile, bool),
 	register func([]androidSystemFontFace) bool,
 	logf func(string, ...any),
 ) {
-	if r.done.Load() || !needsAndroidSystemFonts(family, registered) {
+	if r.done.Load() || !needsAndroidSystemFonts(family, registered, nil) {
+		return
+	}
+	if !needsAndroidSystemFonts(family, registered, r.xmlFamilies(xmlPaths, logf)) {
 		return
 	}
 	r.sync(listFiles, register, logf)
@@ -532,7 +578,12 @@ func androidSystemFamilies(
 	check func([]string) ([]string, []bool, bool),
 	logf func(string, ...any),
 ) []FontFamily {
-	xmlNames := readAndroidFontFamilies(paths, logf)
+	var xmlNames []string
+	if reg != nil {
+		xmlNames = reg.xmlFamilies(paths, logf)
+	} else {
+		xmlNames = readAndroidFontFamilies(paths, logf)
+	}
 	var fileFamilies []string
 	if reg != nil && listFiles != nil && register != nil {
 		fileFamilies, _ = reg.sync(listFiles, register, logf)

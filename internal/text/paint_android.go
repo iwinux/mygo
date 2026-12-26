@@ -47,7 +47,7 @@ func (e *paintEngine) font(style Style) *Font {
 	if f, ok := e.fonts[key]; ok {
 		return f
 	}
-	paintSystemFonts.ensureFor(key.family, e.names, listAndroidFontFiles, registerAndroidSystemFonts, log.Printf)
+	paintSystemFonts.ensureFor(key.family, e.names, androidFontFiles, listAndroidFontFiles, registerAndroidSystemFonts, log.Printf)
 	f := &Font{Size: key.size, data: &paintFont{key, e.glyphs}}
 	m, ok := mobile.TextMetrics(key.family, float64(key.size), key.weight, key.italic)
 	if ok && m.Ascent > 0 {
