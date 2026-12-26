@@ -34,6 +34,7 @@ class WireWriter {
     fun bytes(v: ByteArray) { uvarint(v.size.toLong()); room(v.size); v.copyInto(buf, size); size += v.size }
     fun string(v: String) = bytes(v.toByteArray(Charsets.UTF_8))
     fun strings(v: List<String>) { uvarint(v.size.toLong()); for (s in v) string(s) }
+    fun ints(v: LongArray) { uvarint(v.size.toLong()); for (i in v) int(i) }
     fun floats(v: DoubleArray) { uvarint(v.size.toLong()); for (f in v) float(f) }
     fun bools(v: BooleanArray) { uvarint(v.size.toLong()); for (b in v) bool(b) }
     fun toByteArray(): ByteArray = buf.copyOf(size)
@@ -80,6 +81,10 @@ class WireReader(private val buf: ByteArray) {
         val s = ArrayList<String>(minOf(n, buf.size - at).coerceAtLeast(0))
         for (i in 0 until minOf(n, buf.size - at)) s.add(string())
         return s
+    }
+    fun ints(): LongArray {
+        val n = minOf(uvarint().toInt(), buf.size - at).coerceAtLeast(0)
+        return LongArray(n) { int() }
     }
     fun floats(): DoubleArray {
         val n = minOf(uvarint().toInt(), (buf.size - at) / 8).coerceAtLeast(0)
@@ -1355,6 +1360,49 @@ class CheckFontFamiliesReply(
     }
 }
 
+class SystemFontFilesReply(
+    @JvmField var paths: List<String> = emptyList(),
+    @JvmField var ttcIndices: LongArray = LongArray(0),
+    @JvmField var weights: LongArray = LongArray(0),
+    @JvmField var italics: BooleanArray = BooleanArray(0),
+    @JvmField var variations: List<String> = emptyList(),
+) {
+    fun encode(w: WireWriter) {
+        w.strings(paths)
+        w.ints(ttcIndices)
+        w.ints(weights)
+        w.bools(italics)
+        w.strings(variations)
+    }
+}
+
+class RegisterSystemFontsCall(
+    @JvmField var families: List<String> = emptyList(),
+    @JvmField var paths: List<String> = emptyList(),
+    @JvmField var ttcIndices: LongArray = LongArray(0),
+    @JvmField var weights: LongArray = LongArray(0),
+    @JvmField var italics: BooleanArray = BooleanArray(0),
+    @JvmField var variations: List<String> = emptyList(),
+    @JvmField var wghtMins: LongArray = LongArray(0),
+    @JvmField var wghtMaxs: LongArray = LongArray(0),
+) {
+    constructor(r: WireReader) : this() {
+        families = r.strings()
+        paths = r.strings()
+        ttcIndices = r.ints()
+        weights = r.ints()
+        italics = r.bools()
+        variations = r.strings()
+        wghtMins = r.ints()
+        wghtMaxs = r.ints()
+    }
+}
+
+class RegisterSystemFontsReply() {
+    fun encode(w: WireWriter) {
+    }
+}
+
 class SetFrameRateCall(
     @JvmField var id: Long = 0L,
     @JvmField var fps: Double = 0.0,
@@ -1733,6 +1781,10 @@ interface HostCalls {
     fun registerFont(c: RegisterFontCall): RegisterFontReply
     /** checks which of Names the Android host resolves as a system typeface and whether each is monospaced */
     fun checkFontFamilies(c: CheckFontFamiliesCall): CheckFontFamiliesReply
+    /** lists the system's installed font files on Android (SystemFonts.getAvailableFonts on API 29+, or font directory files on older versions) */
+    fun systemFontFiles(): SystemFontFilesReply
+    /** registers file-backed system font faces discovered from OpenType metadata so families absent from fonts.xml resolve to their files */
+    fun registerSystemFonts(c: RegisterSystemFontsCall): RegisterSystemFontsReply
     /** how many Frames a second come from now on while they follow each other, a whole fraction of the display's rate, or 0 for the display's own (platform.FrameRateSurface) */
     fun setFrameRate(c: SetFrameRateCall)
     /** a tab's title, which the bar shows */
@@ -1864,23 +1916,25 @@ fun dispatchCall(h: HostCalls, buf: ByteArray): ByteArray? {
         88 -> { h.drawText(DrawTextCall(r)).encode(w); return w.toByteArray() }
         89 -> { h.registerFont(RegisterFontCall(r)).encode(w); return w.toByteArray() }
         90 -> { h.checkFontFamilies(CheckFontFamiliesCall(r)).encode(w); return w.toByteArray() }
-        91 -> h.setFrameRate(SetFrameRateCall(r))
-        92 -> h.setTabTitle(SetTabTitleCall(r))
-        93 -> h.presentSheet(PresentSheetCall(r))
-        94 -> h.dismissSheet(DismissSheetCall(r))
-        95 -> h.setSheetDetent(SetSheetDetentCall(r))
-        96 -> h.setTitleScroll(SetTitleScrollCall(r))
-        97 -> h.pictureInPicture(PictureInPictureCall(r))
-        98 -> { h.releasePictureInPicture(ReleasePictureInPictureCall(r)).encode(w); return w.toByteArray() }
-        99 -> h.togglePictureInPicture(TogglePictureInPictureCall(r))
-        100 -> h.pictureInPictureRestored(PictureInPictureRestoredCall(r))
-        101 -> h.setAppBadge(SetAppBadgeCall(r))
-        102 -> { h.newDataStore(NewDataStoreCall(r)).encode(w); return w.toByteArray() }
-        103 -> h.closeDataStore(CloseDataStoreCall(r))
-        104 -> h.listCookies(ListCookiesCall(r))
-        105 -> h.setCookie(SetCookieCall(r))
-        106 -> h.deleteCookie(DeleteCookieCall(r))
-        107 -> h.clearSiteData(ClearSiteDataCall(r))
+        91 -> { h.systemFontFiles().encode(w); return w.toByteArray() }
+        92 -> { h.registerSystemFonts(RegisterSystemFontsCall(r)).encode(w); return w.toByteArray() }
+        93 -> h.setFrameRate(SetFrameRateCall(r))
+        94 -> h.setTabTitle(SetTabTitleCall(r))
+        95 -> h.presentSheet(PresentSheetCall(r))
+        96 -> h.dismissSheet(DismissSheetCall(r))
+        97 -> h.setSheetDetent(SetSheetDetentCall(r))
+        98 -> h.setTitleScroll(SetTitleScrollCall(r))
+        99 -> h.pictureInPicture(PictureInPictureCall(r))
+        100 -> { h.releasePictureInPicture(ReleasePictureInPictureCall(r)).encode(w); return w.toByteArray() }
+        101 -> h.togglePictureInPicture(TogglePictureInPictureCall(r))
+        102 -> h.pictureInPictureRestored(PictureInPictureRestoredCall(r))
+        103 -> h.setAppBadge(SetAppBadgeCall(r))
+        104 -> { h.newDataStore(NewDataStoreCall(r)).encode(w); return w.toByteArray() }
+        105 -> h.closeDataStore(CloseDataStoreCall(r))
+        106 -> h.listCookies(ListCookiesCall(r))
+        107 -> h.setCookie(SetCookieCall(r))
+        108 -> h.deleteCookie(DeleteCookieCall(r))
+        109 -> h.clearSiteData(ClearSiteDataCall(r))
     }
     return null
 }

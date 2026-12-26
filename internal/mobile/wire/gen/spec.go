@@ -1,7 +1,7 @@
 package main
 
 // field is a field of a message: its name, in Go's form, and its type:
-// int, float, bool, string, bytes, strings, floats or bools.
+// int, float, bool, string, bytes, strings, ints, floats or bools.
 type field struct{ name, typ string }
 
 // msg is a message. A call goes from Go to the host, which runs it on the
@@ -191,6 +191,10 @@ var calls = []msg{
 		args: []field{f("Data", "bytes"), f("Family", "string")}, reply: []field{f("Family", "string"), f("Error", "string")}},
 	{name: "CheckFontFamilies", doc: "checks which of Names the Android host resolves as a system typeface and whether each is monospaced", wait: true,
 		args: []field{f("Names", "strings")}, reply: []field{f("Names", "strings"), f("Monospaced", "bools")}},
+	{name: "SystemFontFiles", doc: "lists the system's installed font files on Android (SystemFonts.getAvailableFonts on API 29+, or font directory files on older versions)", wait: true,
+		reply: []field{f("Paths", "strings"), f("TTCIndices", "ints"), f("Weights", "ints"), f("Italics", "bools"), f("Variations", "strings")}},
+	{name: "RegisterSystemFonts", doc: "registers file-backed system font faces discovered from OpenType metadata so families absent from fonts.xml resolve to their files", wait: true,
+		args: []field{f("Families", "strings"), f("Paths", "strings"), f("TTCIndices", "ints"), f("Weights", "ints"), f("Italics", "bools"), f("Variations", "strings"), f("WghtMins", "ints"), f("WghtMaxs", "ints")}},
 	{name: "SetFrameRate", doc: "how many Frames a second come from now on while they follow each other, a whole fraction of the display's rate, or 0 for the display's own (platform.FrameRateSurface)",
 		args: []field{f("ID", "int"), f("FPS", "float")}},
 	{name: "SetTabTitle", doc: "a tab's title, which the bar shows", args: []field{f("ID", "int"), f("Index", "int"), f("Title", "string")}},

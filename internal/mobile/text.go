@@ -165,6 +165,81 @@ func CheckFontFamilies(names []string) (resolved []string, monospaced []bool, ok
 	return r.Names, r.Monospaced, ok
 }
 
+// SystemFontFile is an installed system font entry reported by the Android host.
+type SystemFontFile struct {
+	Path       string
+	TTCIndex   int
+	Weight     int
+	Italic     bool
+	Variations string
+}
+
+// SystemFontFiles returns the installed system font files known to the Android host.
+func SystemFontFiles() ([]SystemFontFile, bool) {
+	var r wire.SystemFontFilesReply
+	if !textCall(&wire.SystemFontFiles{}, &r) {
+		return nil, false
+	}
+	n := len(r.Paths)
+	out := make([]SystemFontFile, n)
+	for i := range n {
+		f := SystemFontFile{Path: r.Paths[i]}
+		if i < len(r.TTCIndices) {
+			f.TTCIndex = r.TTCIndices[i]
+		}
+		if i < len(r.Weights) {
+			f.Weight = r.Weights[i]
+		}
+		if i < len(r.Italics) {
+			f.Italic = r.Italics[i]
+		}
+		if i < len(r.Variations) {
+			f.Variations = r.Variations[i]
+		}
+		out[i] = f
+	}
+	return out, true
+}
+
+// SystemFontFace is a discovered system font face registered with the Android
+// host so families absent from fonts.xml resolve to their files.
+type SystemFontFace struct {
+	Family     string
+	Path       string
+	TTCIndex   int
+	Weight     int
+	Italic     bool
+	Variations string
+	WghtMin    int
+	WghtMax    int
+}
+
+// RegisterSystemFonts registers file-backed system font faces with the Android host.
+func RegisterSystemFonts(faces []SystemFontFace) bool {
+	m := &wire.RegisterSystemFonts{
+		Families:   make([]string, len(faces)),
+		Paths:      make([]string, len(faces)),
+		TTCIndices: make([]int, len(faces)),
+		Weights:    make([]int, len(faces)),
+		Italics:    make([]bool, len(faces)),
+		Variations: make([]string, len(faces)),
+		WghtMins:   make([]int, len(faces)),
+		WghtMaxs:   make([]int, len(faces)),
+	}
+	for i, f := range faces {
+		m.Families[i] = f.Family
+		m.Paths[i] = f.Path
+		m.TTCIndices[i] = f.TTCIndex
+		m.Weights[i] = f.Weight
+		m.Italics[i] = f.Italic
+		m.Variations[i] = f.Variations
+		m.WghtMins[i] = f.WghtMin
+		m.WghtMaxs[i] = f.WghtMax
+	}
+	var r wire.RegisterSystemFontsReply
+	return textCall(m, &r)
+}
+
 // registerEarlyFonts hands the host the fonts registered before it was
 // there. The app had no error from RegisterFont for them, so one the host
 // gives goes to the system's log.

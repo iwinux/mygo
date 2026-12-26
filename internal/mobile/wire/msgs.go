@@ -94,23 +94,25 @@ const (
 	CallDrawText                 = 88
 	CallRegisterFont             = 89
 	CallCheckFontFamilies        = 90
-	CallSetFrameRate             = 91
-	CallSetTabTitle              = 92
-	CallPresentSheet             = 93
-	CallDismissSheet             = 94
-	CallSetSheetDetent           = 95
-	CallSetTitleScroll           = 96
-	CallPictureInPicture         = 97
-	CallReleasePictureInPicture  = 98
-	CallTogglePictureInPicture   = 99
-	CallPictureInPictureRestored = 100
-	CallSetAppBadge              = 101
-	CallNewDataStore             = 102
-	CallCloseDataStore           = 103
-	CallListCookies              = 104
-	CallSetCookie                = 105
-	CallDeleteCookie             = 106
-	CallClearSiteData            = 107
+	CallSystemFontFiles          = 91
+	CallRegisterSystemFonts      = 92
+	CallSetFrameRate             = 93
+	CallSetTabTitle              = 94
+	CallPresentSheet             = 95
+	CallDismissSheet             = 96
+	CallSetSheetDetent           = 97
+	CallSetTitleScroll           = 98
+	CallPictureInPicture         = 99
+	CallReleasePictureInPicture  = 100
+	CallTogglePictureInPicture   = 101
+	CallPictureInPictureRestored = 102
+	CallSetAppBadge              = 103
+	CallNewDataStore             = 104
+	CallCloseDataStore           = 105
+	CallListCookies              = 106
+	CallSetCookie                = 107
+	CallDeleteCookie             = 108
+	CallClearSiteData            = 109
 )
 
 // Numbers of events.
@@ -1932,6 +1934,66 @@ type CheckFontFamiliesReply struct {
 func (m *CheckFontFamiliesReply) Decode(r *Reader) {
 	m.Names = r.Strings()
 	m.Monospaced = r.Bools()
+}
+
+// SystemFontFiles is lists the system's installed font files on Android (SystemFonts.getAvailableFonts on API 29+, or font directory files on older versions).
+type SystemFontFiles struct {
+}
+
+func (m *SystemFontFiles) Encode(w *Writer) {
+	w.Uvarint(CallSystemFontFiles)
+}
+
+// Wait reports whether the caller waits for the host to run it.
+func (*SystemFontFiles) Wait() bool { return true }
+
+type SystemFontFilesReply struct {
+	Paths      []string
+	TTCIndices []int
+	Weights    []int
+	Italics    []bool
+	Variations []string
+}
+
+func (m *SystemFontFilesReply) Decode(r *Reader) {
+	m.Paths = r.Strings()
+	m.TTCIndices = r.Ints()
+	m.Weights = r.Ints()
+	m.Italics = r.Bools()
+	m.Variations = r.Strings()
+}
+
+// RegisterSystemFonts is registers file-backed system font faces discovered from OpenType metadata so families absent from fonts.xml resolve to their files.
+type RegisterSystemFonts struct {
+	Families   []string
+	Paths      []string
+	TTCIndices []int
+	Weights    []int
+	Italics    []bool
+	Variations []string
+	WghtMins   []int
+	WghtMaxs   []int
+}
+
+func (m *RegisterSystemFonts) Encode(w *Writer) {
+	w.Uvarint(CallRegisterSystemFonts)
+	w.Strings(m.Families)
+	w.Strings(m.Paths)
+	w.Ints(m.TTCIndices)
+	w.Ints(m.Weights)
+	w.Bools(m.Italics)
+	w.Strings(m.Variations)
+	w.Ints(m.WghtMins)
+	w.Ints(m.WghtMaxs)
+}
+
+// Wait reports whether the caller waits for the host to run it.
+func (*RegisterSystemFonts) Wait() bool { return true }
+
+type RegisterSystemFontsReply struct {
+}
+
+func (m *RegisterSystemFontsReply) Decode(r *Reader) {
 }
 
 // SetFrameRate is how many Frames a second come from now on while they follow each other, a whole fraction of the display's rate, or 0 for the display's own (platform.FrameRateSurface).

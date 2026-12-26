@@ -17,6 +17,7 @@ public struct WireWriter {
     mutating func string(_ v: String) { let u = Array(v.utf8); uvarint(UInt64(u.count)); buf.append(contentsOf: u) }
     mutating func bytes(_ v: [UInt8]) { uvarint(UInt64(v.count)); buf.append(contentsOf: v) }
     mutating func strings(_ v: [String]) { uvarint(UInt64(v.count)); for s in v { string(s) } }
+    mutating func ints(_ v: [Int]) { uvarint(UInt64(v.count)); for i in v { int(i) } }
     mutating func floats(_ v: [Double]) { uvarint(UInt64(v.count)); for f in v { float(f) } }
     mutating func bools(_ v: [Bool]) { uvarint(UInt64(v.count)); for b in v { bool(b) } }
 }
@@ -57,6 +58,12 @@ public struct WireReader {
         var s: [String] = []
         for _ in 0..<min(n, buf.count - at) { s.append(string()) }
         return s
+    }
+    mutating func ints() -> [Int] {
+        let n = Int(uvarint())
+        var v: [Int] = []
+        for _ in 0..<min(n, buf.count - at) { v.append(int()) }
+        return v
     }
     mutating func floats() -> [Double] {
         let n = Int(uvarint())
@@ -1338,6 +1345,50 @@ public struct CheckFontFamiliesReply {
     }
 }
 
+public struct SystemFontFilesReply {
+    public var paths: [String] = []
+    public var ttcIndices: [Int] = []
+    public var weights: [Int] = []
+    public var italics: [Bool] = []
+    public var variations: [String] = []
+    public init() {}
+    func encode(_ w: inout WireWriter) {
+        w.strings(paths)
+        w.ints(ttcIndices)
+        w.ints(weights)
+        w.bools(italics)
+        w.strings(variations)
+    }
+}
+
+public struct RegisterSystemFontsCall {
+    public var families: [String] = []
+    public var paths: [String] = []
+    public var ttcIndices: [Int] = []
+    public var weights: [Int] = []
+    public var italics: [Bool] = []
+    public var variations: [String] = []
+    public var wghtMins: [Int] = []
+    public var wghtMaxs: [Int] = []
+    public init() {}
+    init(_ r: inout WireReader) {
+        families = r.strings()
+        paths = r.strings()
+        ttcIndices = r.ints()
+        weights = r.ints()
+        italics = r.bools()
+        variations = r.strings()
+        wghtMins = r.ints()
+        wghtMaxs = r.ints()
+    }
+}
+
+public struct RegisterSystemFontsReply {
+    public init() {}
+    func encode(_ w: inout WireWriter) {
+    }
+}
+
 public struct SetFrameRateCall {
     public var id: Int = 0
     public var fps: Double = 0
@@ -1717,6 +1768,10 @@ public protocol HostCalls: AnyObject {
     func registerFont(_ c: RegisterFontCall) -> RegisterFontReply
     /// checks which of Names the Android host resolves as a system typeface and whether each is monospaced
     func checkFontFamilies(_ c: CheckFontFamiliesCall) -> CheckFontFamiliesReply
+    /// lists the system's installed font files on Android (SystemFonts.getAvailableFonts on API 29+, or font directory files on older versions)
+    func systemFontFiles() -> SystemFontFilesReply
+    /// registers file-backed system font faces discovered from OpenType metadata so families absent from fonts.xml resolve to their files
+    func registerSystemFonts(_ c: RegisterSystemFontsCall) -> RegisterSystemFontsReply
     /// how many Frames a second come from now on while they follow each other, a whole fraction of the display's rate, or 0 for the display's own (platform.FrameRateSurface)
     func setFrameRate(_ c: SetFrameRateCall)
     /// a tab's title, which the bar shows
@@ -2029,54 +2084,60 @@ public func dispatchCall(_ h: HostCalls, _ buf: UnsafeRawBufferPointer) -> [UInt
         h.checkFontFamilies(CheckFontFamiliesCall(&r)).encode(&w)
         return w.buf
     case 91:
+        h.systemFontFiles().encode(&w)
+        return w.buf
+    case 92:
+        h.registerSystemFonts(RegisterSystemFontsCall(&r)).encode(&w)
+        return w.buf
+    case 93:
         h.setFrameRate(SetFrameRateCall(&r))
         return nil
-    case 92:
+    case 94:
         h.setTabTitle(SetTabTitleCall(&r))
         return nil
-    case 93:
+    case 95:
         h.presentSheet(PresentSheetCall(&r))
         return nil
-    case 94:
+    case 96:
         h.dismissSheet(DismissSheetCall(&r))
         return nil
-    case 95:
+    case 97:
         h.setSheetDetent(SetSheetDetentCall(&r))
         return nil
-    case 96:
+    case 98:
         h.setTitleScroll(SetTitleScrollCall(&r))
         return nil
-    case 97:
+    case 99:
         h.pictureInPicture(PictureInPictureCall(&r))
         return nil
-    case 98:
+    case 100:
         h.releasePictureInPicture(ReleasePictureInPictureCall(&r)).encode(&w)
         return w.buf
-    case 99:
+    case 101:
         h.togglePictureInPicture(TogglePictureInPictureCall(&r))
         return nil
-    case 100:
+    case 102:
         h.pictureInPictureRestored(PictureInPictureRestoredCall(&r))
         return nil
-    case 101:
+    case 103:
         h.setAppBadge(SetAppBadgeCall(&r))
         return nil
-    case 102:
+    case 104:
         h.newDataStore(NewDataStoreCall(&r)).encode(&w)
         return w.buf
-    case 103:
+    case 105:
         h.closeDataStore(CloseDataStoreCall(&r))
         return nil
-    case 104:
+    case 106:
         h.listCookies(ListCookiesCall(&r))
         return nil
-    case 105:
+    case 107:
         h.setCookie(SetCookieCall(&r))
         return nil
-    case 106:
+    case 108:
         h.deleteCookie(DeleteCookieCall(&r))
         return nil
-    case 107:
+    case 109:
         h.clearSiteData(ClearSiteDataCall(&r))
         return nil
     default:

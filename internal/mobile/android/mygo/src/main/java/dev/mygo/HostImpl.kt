@@ -1386,6 +1386,8 @@ object HostImpl : HostCalls {
     override fun drawText(c: DrawTextCall): DrawTextReply = Text.draw(c)
     override fun registerFont(c: RegisterFontCall): RegisterFontReply = Text.register(c)
     override fun checkFontFamilies(c: CheckFontFamiliesCall): CheckFontFamiliesReply = Text.checkFamilies(c)
+    override fun systemFontFiles(): SystemFontFilesReply = Text.systemFontFiles()
+    override fun registerSystemFonts(c: RegisterSystemFontsCall): RegisterSystemFontsReply = Text.registerSystemFonts(c)
 }
 
 /** 0xRRGGBBAA, as Go writes colors, to Android's 0xAARRGGBB. */

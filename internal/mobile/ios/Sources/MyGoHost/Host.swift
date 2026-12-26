@@ -919,4 +919,6 @@ final class Host: NSObject, HostCalls, UNUserNotificationCenterDelegate, UIDocum
     func drawText(_ c: DrawTextCall) -> DrawTextReply { DrawTextReply() }
     func registerFont(_ c: RegisterFontCall) -> RegisterFontReply { RegisterFontReply() }
     func checkFontFamilies(_ c: CheckFontFamiliesCall) -> CheckFontFamiliesReply { CheckFontFamiliesReply() }
+    func systemFontFiles() -> SystemFontFilesReply { SystemFontFilesReply() }
+    func registerSystemFonts(_ c: RegisterSystemFontsCall) -> RegisterSystemFontsReply { RegisterSystemFontsReply() }
 }
