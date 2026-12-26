@@ -10,13 +10,16 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.fonts.FontStyle
+import android.graphics.fonts.FontVariationAxis
 import android.graphics.fonts.SystemFonts
 import android.os.Build
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.round
 
 /**
  * Text of native UI, measured and drawn as a TextView measures and draws
@@ -29,6 +32,8 @@ import kotlin.math.floor
 object Text {
     // The faces the app registered under each family, a weight and style each.
     private val registered = HashMap<String, ArrayList<Typeface>>()
+    // File-backed system font faces indexed by lowercased family name.
+    private val systemFonts = HashMap<String, ArrayList<SystemFontFace>>()
     private val faces = HashMap<String, Typeface>()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     private val bounds = Rect()
@@ -103,29 +108,68 @@ object Text {
         return wi > 0f && abs(ww - wi) < 0.5f
     }
 
-    private fun resolveSystem(name: String): Typeface? = when (name.lowercase()) {
-        "sans-serif" -> Typeface.SANS_SERIF
-        "serif" -> Typeface.SERIF
-        "monospace" -> systemMono
-        else -> Typeface.create(name, Typeface.NORMAL).takeIf { it != Typeface.DEFAULT }
+    private data class ResolvedTypeface(
+        val typeface: Typeface,
+        val variableWeightApplied: Boolean = false,
+    )
+
+    private fun resolveNamedSystem(name: String): Typeface? {
+        Typeface.create(name, Typeface.NORMAL).takeIf { it != Typeface.DEFAULT }?.let { return it }
+        val lower = name.lowercase(Locale.ROOT)
+        if (lower != name) {
+            Typeface.create(lower, Typeface.NORMAL).takeIf { it != Typeface.DEFAULT }?.let { return it }
+        }
+        return null
+    }
+
+    private fun resolveSystemFile(name: String, weight: Int, italic: Boolean): ResolvedTypeface? {
+        val list = systemFonts[name.lowercase(Locale.ROOT)] ?: return null
+        if (list.isEmpty()) return null
+        val face = pickSystemFace(list, weight, italic)
+        val (varSettings, builtWeight) = variationSettingsFor(face, weight)
+        val tf = try {
+            val b = Typeface.Builder(File(face.path))
+            if (face.ttcIndex > 0) b.setTtcIndex(face.ttcIndex)
+            if (varSettings.isNotEmpty()) b.setFontVariationSettings(varSettings)
+            if (Build.VERSION.SDK_INT >= 28) {
+                b.setWeight(builtWeight.coerceIn(1, 1000))
+                b.setItalic(face.italic)
+            }
+            b.build()
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        return ResolvedTypeface(tf, variableWeightApplied = face.isVariableWeight && builtWeight >= 600)
+    }
+
+    private fun resolveSystem(name: String, weight: Int, italic: Boolean): ResolvedTypeface? = when (name.lowercase(Locale.ROOT)) {
+        "sans-serif" -> ResolvedTypeface(Typeface.SANS_SERIF)
+        "serif" -> ResolvedTypeface(Typeface.SERIF)
+        "monospace" -> ResolvedTypeface(systemMono)
+        else -> resolveNamedSystem(name)?.let { ResolvedTypeface(it) }
+            ?: resolveSystemFile(name, weight, italic)
     }
 
     /** The typeface of a CSS-like list of families, at a weight. */
     private fun typeface(families: String, weight: Long, italic: Boolean): Typeface {
         val key = "$families|$weight|$italic"
         faces[key]?.let { return it }
+        val w = weight.toInt().coerceIn(1, 1000)
+        var variableWeighted = false
         val base = pickFamily(families) { f ->
-            registered[f]?.let { nearest(it, weight, italic) } ?: when (f.lowercase()) {
+            registered[f]?.let { nearest(it, weight, italic) } ?: when (f.lowercase(Locale.ROOT)) {
                 "system-ui", "ui-sans-serif", "-apple-system" -> Typeface.SANS_SERIF
                 "ui-serif" -> Typeface.SERIF
                 "ui-monospace" -> systemMono
-                else -> resolveSystem(f)
+                else -> resolveSystem(f, w, italic)?.also { variableWeighted = it.variableWeightApplied }?.typeface
             }
         }
         val face = if (Build.VERSION.SDK_INT >= 28) {
-            Typeface.create(base ?: Typeface.SANS_SERIF, weight.toInt().coerceIn(1, 1000), italic)
+            Typeface.create(base ?: Typeface.SANS_SERIF, w, italic)
         } else {
-            Typeface.create(base ?: Typeface.SANS_SERIF, (if (weight >= 600) Typeface.BOLD else 0) or (if (italic) Typeface.ITALIC else 0))
+            val bold = if (weight >= 600 && !variableWeighted) Typeface.BOLD else 0
+            val ital = if (italic) Typeface.ITALIC else 0
+            Typeface.create(base ?: Typeface.SANS_SERIF, bold or ital)
         }
         if (faces.size > 256) faces.clear()
         faces[key] = face
@@ -376,7 +420,7 @@ object Text {
         val names = ArrayList<String>(c.names.size)
         val mono = ArrayList<Boolean>(c.names.size)
         for (name in c.names) {
-            val tf = resolveSystem(name) ?: continue
+            val tf = resolveSystem(name, 400, false)?.typeface ?: continue
             names.add(name)
             mono.add(isMonospaced(tf))
         }
@@ -384,6 +428,199 @@ object Text {
         r.monospaced = mono.toBooleanArray()
         return r
     }
+
+    private val systemFontDirs = arrayOf(
+        "/system/fonts",
+        "/product/fonts",
+        "/system_ext/fonts",
+        "/vendor/fonts",
+    )
+
+    @Synchronized
+    fun systemFontFiles(): SystemFontFilesReply {
+        val r = SystemFontFilesReply()
+        val paths = ArrayList<String>()
+        val ttcIndices = ArrayList<Long>()
+        val weights = ArrayList<Long>()
+        val italics = ArrayList<Boolean>()
+        val variations = ArrayList<String>()
+
+        var usedApi = false
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                for (font in SystemFonts.getAvailableFonts()) {
+                    val file = font.file ?: continue
+                    paths.add(file.absolutePath)
+                    ttcIndices.add(font.ttcIndex.toLong())
+                    weights.add(font.style.weight.toLong())
+                    italics.add(font.style.slant == FontStyle.FONT_SLANT_ITALIC)
+                    val axes = font.axes
+                    variations.add(
+                        if (axes != null && axes.isNotEmpty()) {
+                            FontVariationAxis.toFontVariationSettings(axes)
+                        } else {
+                            ""
+                        },
+                    )
+                }
+                usedApi = paths.isNotEmpty()
+            } catch (_: Throwable) {
+                paths.clear()
+                ttcIndices.clear()
+                weights.clear()
+                italics.clear()
+                variations.clear()
+            }
+        }
+        if (!usedApi) {
+            for (path in listFontDirectoryFiles(systemFontDirs.map(::File))) {
+                paths.add(path)
+                ttcIndices.add(-1L)
+                weights.add(0L)
+                italics.add(false)
+                variations.add("")
+            }
+        }
+        r.paths = paths
+        r.ttcIndices = ttcIndices.toLongArray()
+        r.weights = weights.toLongArray()
+        r.italics = italics.toBooleanArray()
+        r.variations = variations
+        return r
+    }
+
+    @Synchronized
+    fun registerSystemFonts(c: RegisterSystemFontsCall): RegisterSystemFontsReply {
+        systemFonts.clear()
+        faces.clear()
+        val n = minOf(c.families.size, c.paths.size)
+        for (i in 0 until n) {
+            val family = c.families[i]
+            val path = c.paths[i]
+            if (family.isEmpty() || path.isEmpty()) continue
+            val face = SystemFontFace(
+                path = path,
+                ttcIndex = c.ttcIndices.getOrElse(i) { 0L }.toInt(),
+                weight = c.weights.getOrElse(i) { 400L }.toInt().coerceIn(1, 1000),
+                italic = c.italics.getOrElse(i) { false },
+                variations = c.variations.getOrElse(i) { "" },
+                wghtMin = c.wghtMins.getOrElse(i) { 0L }.toInt(),
+                wghtMax = c.wghtMaxs.getOrElse(i) { 0L }.toInt(),
+            )
+            systemFonts.getOrPut(family.lowercase(Locale.ROOT)) { ArrayList() }.add(face)
+        }
+        return RegisterSystemFontsReply()
+    }
+}
+
+internal data class SystemFontFace(
+    val path: String,
+    val ttcIndex: Int,
+    val weight: Int,
+    val italic: Boolean,
+    val variations: String = "",
+    val wghtMin: Int = 0,
+    val wghtMax: Int = 0,
+) {
+    val isVariableWeight: Boolean get() = wghtMin > 0 && wghtMax > wghtMin
+}
+
+private val fontExtensions = setOf("ttf", "otf", "ttc", "otc")
+
+/** Lists regular font files under dirs in deterministic sorted order. */
+internal fun listFontDirectoryFiles(dirs: List<File>): List<String> {
+    val out = ArrayList<String>()
+    val seen = HashSet<String>()
+    for (dir in dirs) {
+        val entries = try {
+            dir.listFiles()
+        } catch (_: Throwable) {
+            null
+        } ?: continue
+        for (file in entries) {
+            if (!file.isFile) continue
+            val ext = file.extension.lowercase(Locale.ROOT)
+            if (ext !in fontExtensions) continue
+            val path = file.absolutePath
+            if (seen.add(path)) out.add(path)
+        }
+    }
+    out.sort()
+    return out
+}
+
+/** Parses an OpenType font variation settings string (e.g. "'wght' 400, 'wdth' 75"). */
+internal fun parseVariationSettings(settings: String): LinkedHashMap<String, Double> {
+    val axes = LinkedHashMap<String, Double>()
+    if (settings.isBlank()) return axes
+    for (part in settings.split(',')) {
+        val trimmed = part.trim()
+        if (trimmed.isEmpty()) continue
+        val tokens = trimmed.split(Regex("\\s+"))
+        if (tokens.size != 2) continue
+        val tag = tokens[0].trim('\'', '"')
+        if (tag.length != 4) continue
+        val value = tokens[1].toDoubleOrNull() ?: continue
+        if (!value.isFinite()) continue
+        axes[tag] = value
+    }
+    return axes
+}
+
+private fun formatAxisValue(v: Double): String {
+    val r = round(v)
+    if (abs(v - r) < 1e-4) return r.toLong().toString()
+    return String.format(Locale.US, "%.3f", v).trimEnd('0').trimEnd('.')
+}
+
+/** Formats OpenType variation axes as Android's Typeface.Builder expects them. */
+internal fun formatVariationSettings(axes: Map<String, Double>): String =
+    axes.entries.joinToString(", ") { (tag, value) -> "'$tag' ${formatAxisValue(value)}" }
+
+/**
+ * Penalizes non-normal width presets (such as condensed wdth=75) so the main
+ * family prefers normal width when both normal and condensed presets share a
+ * family name.
+ */
+internal fun widthPenalty(variations: String): Int {
+    val wdth = parseVariationSettings(variations)["wdth"] ?: return 0
+    val diff = abs(wdth - 100.0)
+    return if (diff < 0.5) 0 else 20_000 + (diff * 10).toInt()
+}
+
+/**
+ * Picks the best face of a file-backed system family for the requested weight
+ * and italic style: exact slant first, then normal width, then exact weight or
+ * variable weight coverage, then nearest static weight.
+ */
+internal fun pickSystemFace(faces: List<SystemFontFace>, weight: Int, italic: Boolean): SystemFontFace =
+    faces.minBy { f ->
+        val italicPenalty = if (f.italic == italic) 0 else 1_000_000
+        val wdthPenalty = widthPenalty(f.variations)
+        val weightPenalty = if (f.isVariableWeight) {
+            when {
+                weight in f.wghtMin..f.wghtMax -> abs(f.weight - weight) / 100
+                weight < f.wghtMin -> (f.wghtMin - weight) * 10
+                else -> (weight - f.wghtMax) * 10
+            }
+        } else {
+            abs(f.weight - weight) * 10
+        }
+        italicPenalty + wdthPenalty + weightPenalty
+    }
+
+/**
+ * Computes the variation settings string and resulting weight for building a
+ * Typeface from face at requestedWeight.
+ */
+internal fun variationSettingsFor(face: SystemFontFace, requestedWeight: Int): Pair<String, Int> {
+    if (!face.isVariableWeight) {
+        return face.variations to face.weight
+    }
+    val target = requestedWeight.coerceIn(face.wghtMin, face.wghtMax)
+    val axes = parseVariationSettings(face.variations)
+    axes["wght"] = target.toDouble()
+    return formatVariationSettings(axes) to target
 }
 
 /**

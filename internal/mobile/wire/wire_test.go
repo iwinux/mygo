@@ -49,9 +49,10 @@ func TestRoundTrip(t *testing.T) {
 	var f Writer
 	f.Float(-1.5)
 	f.Int(-7)
+	f.Ints([]int{-1, 0, 400, 700})
 	fr := Reader{Buf: f.Buf}
-	if v, n := fr.Float(), fr.Int(); v != -1.5 || n != -7 {
-		t.Errorf("Float, Int = %v, %v", v, n)
+	if v, n, ns := fr.Float(), fr.Int(), fr.Ints(); fr.Err != nil || v != -1.5 || n != -7 || !slices.Equal(ns, []int{-1, 0, 400, 700}) {
+		t.Errorf("Float, Int, Ints = %v, %v, %v (%v)", v, n, ns, fr.Err)
 	}
 }
 

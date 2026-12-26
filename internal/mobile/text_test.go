@@ -9,7 +9,11 @@ import (
 
 // glueHost is the host's glue as start finds it, before the app made its
 // backend: it answers calls on the caller's thread.
-type glueHost struct{ fonts []string }
+type glueHost struct {
+	fonts       []string
+	systemFiles []SystemFontFile
+	systemFaces []SystemFontFace
+}
 
 func (h *glueHost) call([]byte) []byte { return nil }
 func (h *glueHost) post()              {}
@@ -39,6 +43,49 @@ func (h *glueHost) callHere(msg []byte) []byte {
 		w.Strings(resolved)
 		w.Bools(mono)
 		return w.Buf
+	case wire.CallSystemFontFiles:
+		var w wire.Writer
+		paths := make([]string, len(h.systemFiles))
+		ttc := make([]int, len(h.systemFiles))
+		weights := make([]int, len(h.systemFiles))
+		italics := make([]bool, len(h.systemFiles))
+		vars := make([]string, len(h.systemFiles))
+		for i, f := range h.systemFiles {
+			paths[i] = f.Path
+			ttc[i] = f.TTCIndex
+			weights[i] = f.Weight
+			italics[i] = f.Italic
+			vars[i] = f.Variations
+		}
+		w.Strings(paths)
+		w.Ints(ttc)
+		w.Ints(weights)
+		w.Bools(italics)
+		w.Strings(vars)
+		return w.Buf
+	case wire.CallRegisterSystemFonts:
+		families := r.Strings()
+		paths := r.Strings()
+		ttc := r.Ints()
+		weights := r.Ints()
+		italics := r.Bools()
+		vars := r.Strings()
+		wmins := r.Ints()
+		wmaxs := r.Ints()
+		h.systemFaces = make([]SystemFontFace, len(families))
+		for i := range families {
+			h.systemFaces[i] = SystemFontFace{
+				Family:     families[i],
+				Path:       paths[i],
+				TTCIndex:   ttc[i],
+				Weight:     weights[i],
+				Italic:     italics[i],
+				Variations: vars[i],
+				WghtMin:    wmins[i],
+				WghtMax:    wmaxs[i],
+			}
+		}
+		return nil
 	default:
 		return nil
 	}
@@ -98,5 +145,38 @@ func TestCheckFontFamilies(t *testing.T) {
 	}
 	if !slices.Equal(mono, []bool{false, true, true}) {
 		t.Errorf("monospaced = %v", mono)
+	}
+}
+
+func TestSystemFontFilesAndRegister(t *testing.T) {
+	old := current.Swap(nil)
+	t.Cleanup(func() { current.Store(old) })
+	wantFiles := []SystemFontFile{
+		{Path: "/product/fonts/Ndot-55.otf", TTCIndex: 0, Weight: 400, Italic: false, Variations: ""},
+		{Path: "/system/fonts/NotoSansCJK-Regular.ttc", TTCIndex: 2, Weight: 400, Italic: false, Variations: ""},
+		{Path: "/system/fonts/Roboto-Regular.ttf", TTCIndex: 0, Weight: 700, Italic: true, Variations: "'wght' 700, 'wdth' 100"},
+	}
+	h := &glueHost{systemFiles: wantFiles}
+	theHost = h
+	t.Cleanup(func() { theHost = nil })
+
+	gotFiles, ok := SystemFontFiles()
+	if !ok {
+		t.Fatal("SystemFontFiles returned ok=false")
+	}
+	if !slices.Equal(gotFiles, wantFiles) {
+		t.Errorf("SystemFontFiles = %+v, want %+v", gotFiles, wantFiles)
+	}
+
+	wantFaces := []SystemFontFace{
+		{Family: "Ndot 55", Path: "/product/fonts/Ndot-55.otf", TTCIndex: 0, Weight: 400},
+		{Family: "Noto Sans CJK SC", Path: "/system/fonts/NotoSansCJK-Regular.ttc", TTCIndex: 2, Weight: 400},
+		{Family: "Roboto", Path: "/system/fonts/Roboto-Regular.ttf", TTCIndex: 0, Weight: 700, Italic: true, Variations: "'wght' 700, 'wdth' 100", WghtMin: 100, WghtMax: 900},
+	}
+	if !RegisterSystemFonts(wantFaces) {
+		t.Fatal("RegisterSystemFonts returned false")
+	}
+	if !slices.Equal(h.systemFaces, wantFaces) {
+		t.Errorf("registered faces = %+v, want %+v", h.systemFaces, wantFaces)
 	}
 }

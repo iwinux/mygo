@@ -47,6 +47,7 @@ func (e *paintEngine) font(style Style) *Font {
 	if f, ok := e.fonts[key]; ok {
 		return f
 	}
+	paintSystemFonts.ensureFor(key.family, e.names, listAndroidFontFiles, registerAndroidSystemFonts, log.Printf)
 	f := &Font{Size: key.size, data: &paintFont{key, e.glyphs}}
 	m, ok := mobile.TextMetrics(key.family, float64(key.size), key.weight, key.italic)
 	if ok && m.Ascent > 0 {
@@ -179,13 +180,39 @@ func (e *paintEngine) appFamilies() []FontFamily {
 	return out
 }
 
-// systemFamilies lists the named system families from Android's font
-// configuration files, kept when the host resolves them and marked
-// monospaced by measuring them on the host.
+// systemFamilies lists both Android's named fonts.xml families and every
+// installed system font family discovered from the system font files, kept
+// when the host resolves them and marked monospaced by measuring them on
+// the host.
 func (e *paintEngine) systemFamilies() func() []FontFamily {
 	return func() []FontFamily {
-		return androidSystemFamilies(androidFontFiles, mobile.CheckFontFamilies, log.Printf)
+		return androidSystemFamilies(androidFontFiles, &paintSystemFonts, listAndroidFontFiles, registerAndroidSystemFonts, mobile.CheckFontFamilies, log.Printf)
 	}
+}
+
+// paintSystemFonts discovers installed Android system fonts once and
+// registers their file-backed faces with the host so families absent from
+// fonts.xml both list and render.
+var paintSystemFonts androidFontRegistry
+
+func listAndroidFontFiles() ([]androidFontFile, bool) {
+	files, ok := mobile.SystemFontFiles()
+	if !ok {
+		return nil, false
+	}
+	out := make([]androidFontFile, len(files))
+	for i, f := range files {
+		out[i] = androidFontFile(f)
+	}
+	return out, true
+}
+
+func registerAndroidSystemFonts(faces []androidSystemFontFace) bool {
+	out := make([]mobile.SystemFontFace, len(faces))
+	for i, f := range faces {
+		out[i] = mobile.SystemFontFace(f)
+	}
+	return mobile.RegisterSystemFonts(out)
 }
 
 // paintFonts are the fonts the engines registered with the host, whose
