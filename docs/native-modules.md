@@ -508,7 +508,13 @@ const Words = struct {
 
 Names follow each language: methods and fields are snake case in Rust
 (`detect_language`) and lower camel case in Zig (`detectLanguage`), and Go
-names that are keywords are escaped (`r#type`, `@"type"`).
+names that are keywords are escaped (`r#type`, `@"type"`). An acronym is one
+word (`IDs` is `ids`, `HTTPServer` is `http_server`). An enum's cases drop the
+words that all its constants start with, as Go constants carry their type's:
+`SortEdited` and `SortCreated` are `SortBy::Edited` and `SortBy::Created` in
+Rust. Only whole words go, each constant keeps one, and fewer go when a name
+would be no variant (`Self`); an enum of one case keeps its name. Only the
+names change, never the values that cross to Go.
 
 **Errors.** The package's errors are an enum, `LanguageError::Undetermined`
 in Rust (`?` turns it into an `Error`) and `error.Undetermined` in Zig.

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // RustFile is the generated Rust of a module, a module of its crate that
@@ -146,21 +147,38 @@ func (g *rustGen) p(format string, args ...any) { fmt.Fprintf(g.b, format, args.
 func (g *rustGen) sym(name string) string { return "mygo_" + g.m.Package + "_" + name }
 
 // snake is the snake case of a Go name: DetectLanguage → detect_language,
-// URLFor → url_for.
+// URLFor → url_for, IDs → ids.
 func snake(name string) string {
+	return strings.ToLower(strings.Join(words(name), "_"))
+}
+
+// words splits a Go name into its camel-case words. A run of capitals is
+// one word (an acronym), ending before the capital that starts the next
+// word (HTTPServer → HTTP, Server), and a lower case s that ends a run of
+// two or more capitals is its plural (IDs, URLs), not the start of a word.
+func words(name string) []string {
 	r := []rune(name)
-	var b strings.Builder
+	var out []string
+	start := 0
+	run := 0 // the capitals in a row up to and including r[i]
 	for i, c := range r {
-		if unicode.IsUpper(c) {
-			if i > 0 && (unicode.IsLower(r[i-1]) || unicode.IsDigit(r[i-1]) || i+1 < len(r) && unicode.IsLower(r[i+1]) && unicode.IsUpper(r[i-1])) {
-				b.WriteByte('_')
-			}
-			b.WriteRune(unicode.ToLower(c))
+		if !unicode.IsUpper(c) {
+			run = 0
 			continue
 		}
-		b.WriteRune(c)
+		run++
+		if i == 0 {
+			continue
+		}
+		prev := r[i-1]
+		nextLower := i+1 < len(r) && unicode.IsLower(r[i+1])
+		plural := nextLower && r[i+1] == 's' && run >= 2 && (i+2 == len(r) || !unicode.IsLower(r[i+2]))
+		if unicode.IsLower(prev) || unicode.IsDigit(prev) || unicode.IsUpper(prev) && nextLower && !plural {
+			out = append(out, string(r[start:i]))
+			start = i
+		}
 	}
-	return b.String()
+	return append(out, string(r[start:]))
 }
 
 var rustKeywords = map[string]bool{
@@ -364,13 +382,14 @@ func (g *rustGen) typFor(r ref) string {
 }
 
 func (g *rustGen) enumDecl(e *Enum) {
+	names := variantNames(e)
 	g.p("\n%s#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]\npub enum %s {\n", rustDoc(e.Doc, ""), e.Name)
 	for i, c := range e.Cases {
 		def := ""
 		if i == 0 {
 			def = "#[default]\n    "
 		}
-		g.p("%s    %s%s,\n", rustDoc(c.Doc, "    "), def, c.Name)
+		g.p("%s    %s%s,\n", rustDoc(c.Doc, "    "), def, names[i])
 	}
 	g.p("}\n")
 	vt := "&'static str"
@@ -378,18 +397,68 @@ func (g *rustGen) enumDecl(e *Enum) {
 		vt = "i64"
 	}
 	g.p("\nimpl %s {\n    /// The value of the case in Go.\n    pub fn value(&self) -> %s {\n        match self {\n", e.Name, vt)
-	for _, c := range e.Cases {
-		g.p("            %s::%s => %s,\n", e.Name, c.Name, c.Value)
+	for i, c := range e.Cases {
+		g.p("            %s::%s => %s,\n", e.Name, names[i], c.Value)
 	}
 	at := "i64"
 	if e.String {
 		at = "&str"
 	}
 	g.p("        }\n    }\n\n    /// The case of a value of Go's.\n    pub fn from_value(v: %s) -> Option<Self> {\n        match v {\n", at)
-	for _, c := range e.Cases {
-		g.p("            %s => Some(%s::%s),\n", c.Value, e.Name, c.Name)
+	for i, c := range e.Cases {
+		g.p("            %s => Some(%s::%s),\n", c.Value, e.Name, names[i])
 	}
 	g.p("            _ => None,\n        }\n    }\n}\n")
+}
+
+// variantNames are the Rust names of an enum's cases. Go constants carry
+// their type's words (SortEdited of SortBy, NoteLive of NoteState), which
+// Rust variants have no need of, so the words that all the constants start
+// with are dropped: SyncSynced and SyncSyncing share Sync, not SyncSyn.
+// Only whole words go, and each constant keeps at least one; an enum of a
+// single case has nothing to compare and keeps its name. Dropping the same
+// words from every name keeps the names apart. When a name left would not
+// be a Rust variant (Self, or one that starts with a digit), fewer words go.
+func variantNames(e *Enum) []string {
+	ws := make([][]string, len(e.Cases))
+	n := 0
+	if len(e.Cases) > 1 {
+		n = len(words(e.Cases[0].Name)) - 1
+	}
+	for i, c := range e.Cases {
+		ws[i] = words(c.Name)
+		n = min(n, len(ws[i])-1)
+		for j := 0; j < n; j++ {
+			if ws[i][j] != ws[0][j] {
+				n = j
+			}
+		}
+	}
+	for ; ; n-- {
+		names := make([]string, len(ws))
+		ok := true
+		for i, w := range ws {
+			names[i] = strings.Join(w[n:], "")
+			ok = ok && isVariant(names[i])
+		}
+		if ok {
+			return names
+		}
+		if n == 0 { // the constants' own names; only Self is no variant
+			for i := range names {
+				if names[i] == "Self" {
+					names[i] = "Self_"
+				}
+			}
+			return names
+		}
+	}
+}
+
+// isVariant reports whether s can name a Rust enum variant.
+func isVariant(s string) bool {
+	r, _ := utf8.DecodeRuneInString(s)
+	return s != "Self" && (unicode.IsLetter(r) || r == '_')
 }
 
 func (g *rustGen) errorsDecl() {
