@@ -1126,25 +1126,11 @@ func (e *engine) endPress() {
 func (e *engine) pointerUp(p Point, button int, canceled bool, mods Modifiers) {
 	if lf := e.liftFocus; lf.on {
 		e.liftFocus.on = false
-		if !canceled {
-			// Commit any composition in the focused input before the click
-			// runs, as setFocus does on a mouse down, while still moving
-			// the focus after the click so the keyboard stays put until it
-			// is done (#4427).
-			if e.focused == lf.from && e.n(lf.from).flags&flagRemoved == 0 &&
-				(lf.id == 0 || e.n(lf.id).flags&flagRemoved == 0 && !e.disabledIn(lf.id, 0) && e.shown(lf.id) && !e.inert(lf.id)) {
-				if x := e.ext[lf.from]; x != nil {
-					if ed, ok := x.widget.(textEditor); ok {
-						e.handle(ed.blur)
-					}
-				}
-			}
-			// After the click, unless it moved the focus itself.
-			defer func() {
-				if e.focused == lf.from && (lf.id == 0 || e.n(lf.id).flags&flagRemoved == 0) {
-					e.setFocus(lf.id, false)
-				}
-			}()
+		if !canceled && e.focused == lf.from && e.n(lf.from).flags&flagRemoved == 0 &&
+			(lf.id == 0 || e.n(lf.id).flags&flagRemoved == 0 && !e.disabledIn(lf.id, 0) && e.shown(lf.id) && !e.inert(lf.id)) {
+			// Move focus before click on lift so composition commits and
+			// OnFocus(false) precedes OnClick, matching mouse presses.
+			e.setFocus(lf.id, false)
 		}
 	}
 	if !canceled && p != e.pointer && (e.pressed != 0 || e.gesture != nil || e.barDrag.id != 0) {
