@@ -233,6 +233,7 @@ var calls = []msg{
 		args: []field{f("Req", "int"), f("Store", "int"), f("Types", "int")}},
 
 	{name: "ClipboardHolds", doc: "what the clipboard holds, without reading it: a read has iOS ask the user, and Android tell them", wait: true, reply: []field{f("Text", "bool"), f("Image", "bool")}},
+	{name: "HideApp", doc: "sends the app to the background, the app in front before it showing again (App.Hide): Android moves its task to the back; iOS has no such call and ignores it"},
 }
 
 // events go from the host to Go.

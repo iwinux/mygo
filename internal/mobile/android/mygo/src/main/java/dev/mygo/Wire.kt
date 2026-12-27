@@ -1842,6 +1842,8 @@ interface HostCalls {
     fun clearSiteData(c: ClearSiteDataCall)
     /** what the clipboard holds, without reading it: a read has iOS ask the user, and Android tell them */
     fun clipboardHolds(): ClipboardHoldsReply
+    /** sends the app to the background, the app in front before it showing again (App.Hide): Android moves its task to the back; iOS has no such call and ignores it */
+    fun hideApp()
 }
 
 /** Runs a call on h and encodes its reply, null for a call not waited for. */
@@ -1959,6 +1961,7 @@ fun dispatchCall(h: HostCalls, buf: ByteArray): ByteArray? {
         108 -> h.deleteCookie(DeleteCookieCall(r))
         109 -> h.clearSiteData(ClearSiteDataCall(r))
         110 -> { h.clipboardHolds().encode(w); return w.toByteArray() }
+        111 -> h.hideApp()
     }
     return null
 }

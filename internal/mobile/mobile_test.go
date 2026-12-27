@@ -338,6 +338,14 @@ func TestMessageBox(t *testing.T) {
 	}
 }
 
+// App.Hide reaches the host as HideApp, which Android answers by moving its
+// task to the back.
+func TestAppHideSendsTheAppToTheBackground(t *testing.T) {
+	b, h := startBackend(t)
+	onMain(b, func() { b.App().Hide() })
+	wait.Until(t, "the host to receive HideApp", func() bool { return h.called(wire.CallHideApp) })
+}
+
 // The app's badge reaches the host, which sets the icon, and is what Badge
 // reports; text that is not a non-negative count leaves it as it was.
 func TestAppBadge(t *testing.T) {

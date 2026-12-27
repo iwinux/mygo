@@ -21,6 +21,10 @@ type appController struct {
 
 func (a appController) IsActive() bool { return a.b.front() != nil }
 
+// Hide sends the app to the background on Android, as its back does when the
+// app does not take it; iOS has no such call and its host ignores this.
+func (a appController) Hide() { a.b.call(&wire.HideApp{}, nil) }
+
 // SetBadge shows the count label holds on the app's icon; "" clears it.
 // The icon shows only numbers: other text is ignored. A push's badge sets
 // the same number, so this also corrects one a missed push left behind.

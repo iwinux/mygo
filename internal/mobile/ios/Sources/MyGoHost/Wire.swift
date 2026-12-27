@@ -1829,6 +1829,8 @@ public protocol HostCalls: AnyObject {
     func clearSiteData(_ c: ClearSiteDataCall)
     /// what the clipboard holds, without reading it: a read has iOS ask the user, and Android tell them
     func clipboardHolds() -> ClipboardHoldsReply
+    /// sends the app to the background, the app in front before it showing again (App.Hide): Android moves its task to the back; iOS has no such call and ignores it
+    func hideApp()
 }
 
 /// Runs a call on h and encodes its reply, nil for a call not waited for.
@@ -2166,6 +2168,9 @@ public func dispatchCall(_ h: HostCalls, _ buf: UnsafeRawBufferPointer) -> [UInt
     case 110:
         h.clipboardHolds().encode(&w)
         return w.buf
+    case 111:
+        h.hideApp()
+        return nil
     default:
         return nil
     }
