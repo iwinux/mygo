@@ -229,6 +229,7 @@ var calls = []msg{
 		args: []field{f("Req", "int"), f("Store", "int"), f("URL", "string"), f("Name", "string"), f("Domain", "string"), f("Path", "string"), f("Attributes", "string")}},
 	{name: "ClearSiteData", doc: "the data of Types (platform.SiteData) to delete from the store, whatever its age",
 		args: []field{f("Req", "int"), f("Store", "int"), f("Types", "int")}},
+	{name: "HideApp", doc: "sends the app to the background, the app in front before it showing again (App.Hide): Android moves its task to the back; iOS has no such call and ignores it"},
 }
 
 // events go from the host to Go.

@@ -902,6 +902,8 @@ final class Host: NSObject, HostCalls, UNUserNotificationCenterDelegate, UIDocum
     func hideMenu(_ c: HideMenuCall) { surface(c.id)?.hideMenu() }
     // iOS's back is the swipe from the edge the content handles itself.
     func setBackAvailable(_ c: SetBackAvailableCall) {}
+    /// iOS has no call that sends the app to the background: App.Hide does nothing.
+    func hideApp() {}
     func showMagnifier(_ c: ShowMagnifierCall) { surface(c.id)?.showMagnifier(c) }
     func hideMagnifier(_ c: HideMagnifierCall) { surface(c.id)?.hideMagnifier() }
     func pictureInPicture(_ c: PictureInPictureCall) { surface(c.id).map { PictureInPicture.shared.set(c, in: $0) } }

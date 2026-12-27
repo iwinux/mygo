@@ -537,7 +537,10 @@ func (a *Application) IsActive() bool {
 	return onMainValue(func() bool { return backend().App().IsActive() })
 }
 
-// Hide hides all windows of the application (macOS).
+// Hide hides all windows of the application (macOS). On Android it sends the
+// app's task to the back, as Back does when the app does not take it: the app
+// keeps running and the app that was in front before it shows again. iOS has
+// no equivalent and does nothing.
 func (a *Application) Hide() {
 	needsApp("App.Hide")
 	onMain(func() { backend().App().Hide() })

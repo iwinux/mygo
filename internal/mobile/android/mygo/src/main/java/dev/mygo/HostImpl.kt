@@ -1355,6 +1355,11 @@ object HostImpl : HostCalls {
         v.performHapticFeedback(k)
     }
 
+    /** App.Hide: the task goes to the back, as Back does when the app does not take it. */
+    override fun hideApp() {
+        activity?.moveTaskToBack(true)
+    }
+
     // Launchers draw a badge from the app's notifications, and Android has no
     // call that sets a count: the badge leaves with the notifications.
     override fun setAppBadge(c: SetAppBadgeCall) {}

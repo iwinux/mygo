@@ -1806,6 +1806,8 @@ public protocol HostCalls: AnyObject {
     func deleteCookie(_ c: DeleteCookieCall)
     /// the data of Types (platform.SiteData) to delete from the store, whatever its age
     func clearSiteData(_ c: ClearSiteDataCall)
+    /// sends the app to the background, the app in front before it showing again (App.Hide): Android moves its task to the back; iOS has no such call and ignores it
+    func hideApp()
 }
 
 /// Runs a call on h and encodes its reply, nil for a call not waited for.
@@ -2139,6 +2141,9 @@ public func dispatchCall(_ h: HostCalls, _ buf: UnsafeRawBufferPointer) -> [UInt
         return nil
     case 109:
         h.clearSiteData(ClearSiteDataCall(&r))
+        return nil
+    case 110:
+        h.hideApp()
         return nil
     default:
         return nil

@@ -428,7 +428,10 @@ whatever the app is written in.
   whether it is there: the active app, or the one with the focused window
   on Windows and Linux. On macOS, `App.Hide` and
   `App.Show` hide and show all its windows, and `App.ShowAboutPanel` shows
-  the standard about panel.
+  the standard about panel. On Android, `App.Hide` sends the app's task to
+  the back, as Back does when the app does not take it: the app keeps
+  running and the app that was in front before it shows again. `App.Hide`
+  does nothing on iOS.
 
 ### Jump lists
 

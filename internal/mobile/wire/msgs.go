@@ -113,6 +113,7 @@ const (
 	CallSetCookie                = 107
 	CallDeleteCookie             = 108
 	CallClearSiteData            = 109
+	CallHideApp                  = 110
 )
 
 // Numbers of events.
@@ -2314,6 +2315,17 @@ func (m *ClearSiteData) Encode(w *Writer) {
 
 // Wait reports whether the caller waits for the host to run it.
 func (*ClearSiteData) Wait() bool { return false }
+
+// HideApp is sends the app to the background, the app in front before it showing again (App.Hide): Android moves its task to the back; iOS has no such call and ignores it.
+type HideApp struct {
+}
+
+func (m *HideApp) Encode(w *Writer) {
+	w.Uvarint(CallHideApp)
+}
+
+// Wait reports whether the caller waits for the host to run it.
+func (*HideApp) Wait() bool { return false }
 
 // ReadyEvent is the app finished launching.
 type ReadyEvent struct {
