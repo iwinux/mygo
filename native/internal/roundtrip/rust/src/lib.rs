@@ -63,9 +63,9 @@ impl Echo for Echoer {
 
     fn kind(&self, k: Kind, l: Level) -> Result<Kinds, Error> {
         let next = match k {
-            Kind::KindA => Kind::KindB,
-            Kind::KindB => Kind::KindC,
-            Kind::KindC => Kind::KindA,
+            Kind::A => Kind::B,
+            Kind::B => Kind::C,
+            Kind::C => Kind::A,
         };
         let level = if l == Level::Low { Level::High } else { Level::Low };
         Ok(Kinds { kind: next, level })
@@ -111,7 +111,7 @@ impl Echo for Echoer {
                 tags: HashMap::from([("i".to_string(), i.to_string())]),
                 inner: Inner { x: i as f64, y: 0.0 },
                 next: None,
-                kind: Kind::KindA,
+                kind: Kind::A,
                 data: vec![(i & 0xff) as u8],
             })
         }))

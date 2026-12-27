@@ -194,6 +194,10 @@ func TestScaffoldBuildsRustZig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	names, err := os.ReadFile("testdata/names/names.go")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, lang := range []string{"rust", "zig"} {
 		tool := map[string]string{"rust": "cargo", "zig": "zig"}[lang]
 		if _, err := exec.LookPath(tool); err != nil {
@@ -207,7 +211,7 @@ func TestScaffoldBuildsRustZig(t *testing.T) {
 			t.Log("no Zig that runs reliably on Windows on ARM")
 			continue
 		}
-		for _, src := range []string{"", string(clash)} {
+		for _, src := range []string{"", string(clash), string(names)} {
 			dir := filepath.Join(t.TempDir(), "greeting")
 			if err := Scaffold(dir, "greeting", nil); err != nil {
 				t.Fatal(err)
