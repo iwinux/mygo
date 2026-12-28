@@ -314,7 +314,7 @@ func (f *fingers) paintTop(p *Painter) {
 		return
 	}
 	a, b := s.start, s.end
-	color := f.e.theme.Accent
+	color := f.e.theme.Resolve(style.Palette.SelectionHandle)
 	if s.caret {
 		if f.caretHandle() || t.held == handleCaret {
 			drawTeardrop(p, float32(b.X), float32(b.Y+b.H), color, 0)

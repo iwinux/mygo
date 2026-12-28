@@ -84,6 +84,13 @@ type Theme struct {
 	// and Text.
 	MenuHighlight     style.Color
 	MenuHighlightText style.Color
+	// SelectionHandle colors the handles that a finger drags to move the
+	// selection and the caret on a touch screen: Android's teardrops and
+	// iOS's bars and knobs. They are drawn over the page as content, not
+	// on a control, so a theme whose Accent is a fill with text on it
+	// (a pale or bright one) sets a color that stands out from its
+	// Background. Left zero, it is Accent.
+	SelectionHandle style.Color
 	// Radius rounds the corners of the built-in controls in the theme: 6
 	// in LightTheme and DarkTheme, which their corners are made for, so
 	// that those rounder or squarer than a button's (a menu's 8, a
@@ -188,6 +195,11 @@ func (t *Theme) token(i int) style.Color {
 			return t.MenuHighlightText
 		}
 		return t.AccentText
+	case 23:
+		if t.SelectionHandle.IsSet() {
+			return t.SelectionHandle
+		}
+		return t.Accent
 	}
 	return style.Color{}
 }

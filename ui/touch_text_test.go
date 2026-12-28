@@ -2048,3 +2048,91 @@ func TestEditMenuLeavesTheClipboardUnread(t *testing.T) {
 		}
 	}
 }
+
+// TestTouchTextHandleColour: the handles of a touch selection and caret,
+// Android's teardrops and iOS's knobs, are drawn in the theme's
+// SelectionHandle, and in its Accent while that is left zero.
+func TestTouchTextHandleColour(t *testing.T) {
+	handle := style.Hex("#d6249f")
+	hold := func(tt *Tester) (start, end platform.RectF) {
+		t.Helper()
+		r := box(t, tt, "Note")
+		at := Point{r.X + r.W*0.75 - 100, r.Y + r.H/2}
+		tt.FingerDown(at)
+		tt.Advance(600 * time.Millisecond)
+		tt.FingerUp(at)
+		tt.Frame()
+		_, start, end, _, ok := tt.e.touch.(*fingers).handles()
+		if !ok {
+			t.Fatal("no handles after holding a word")
+		}
+		return start, end
+	}
+	// The pixel at x, y, which the handle covers.
+	at := func(tt *Tester, x, y float64) style.Color {
+		p := tt.Image().RGBAAt(int(x), int(y))
+		return style.RGB(p.R, p.G, p.B)
+	}
+	for _, tc := range []struct {
+		name string
+		set  style.Color
+		want func(th *Theme) style.Color
+	}{
+		{"set", handle, func(*Theme) style.Color { return handle }},
+		{"left zero", style.Color{}, func(th *Theme) style.Color { return th.Resolve(th.Accent) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			th := LightTheme()
+			th.SelectionHandle = tc.set
+			want := tc.want(th)
+			newTester := func() *Tester {
+				tt := NewTester(func() {
+					Current().SetTheme(th)
+					Column().Style(style.Padding(20), style.Align(style.Start)).Children(func() {
+						TextInput(NewSignal("hello world")).Label("Note").Style(style.Width(300))
+					})
+				}, 400, 200)
+				t.Cleanup(tt.Close)
+				return tt
+			}
+			for _, kind := range []struct {
+				name string
+				k    overscroll
+				// where the selection's end handle is, from its line's
+				// bottom left: a knob under iOS's bar, a teardrop leaning out
+				// of the selection on Android.
+				dx, dy float64
+			}{
+				{"iOS knob", overscrollBounce, 0, 4},
+				{"Android teardrop", overscrollStretch, 9, 11},
+			} {
+				withOverscroll(t, kind.k)
+				tt := newTester()
+				_, end := hold(tt)
+				if got := at(tt, end.X+kind.dx, end.Y+end.H+kind.dy); !sameRGB(got, want) {
+					t.Errorf("%s of the selection shows %v, want %v", kind.name, got, want)
+				}
+			}
+			// Android's caret handle, a teardrop straight under the caret.
+			withOverscroll(t, overscrollStretch)
+			tt := newTester()
+			r := box(t, tt, "Note")
+			tap := func(p Point) {
+				tt.FingerDown(p)
+				tt.Advance(50 * time.Millisecond)
+				tt.FingerUp(p)
+				tt.Advance(16 * time.Millisecond)
+			}
+			tap(Point{r.X + 10, r.Y + r.H/2})
+			tap(Point{r.X + r.W/2, r.Y + r.H/2})
+			f := tt.e.touch.(*fingers)
+			_, _, end, _, ok := f.handles()
+			if !ok || !f.caretHandle() {
+				t.Fatalf("after placing the caret: handles %v, caret handle %v", ok, f.caretHandle())
+			}
+			if got := at(tt, end.X, end.Y+end.H+11); !sameRGB(got, want) {
+				t.Errorf("the caret's handle shows %v, want %v", got, want)
+			}
+		})
+	}
+}

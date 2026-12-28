@@ -392,7 +392,7 @@ Create colors with package `style`:
 
 ### Theme tokens and adaptive pairs
 
-- **`s.Palette`** names the 22 colors of the active theme: `Background`,
+- **`s.Palette`** names the 23 colors of the active theme: `Background`,
   `Surface`, `SurfaceHover`, `SurfacePressed`, `Border`, `Text`,
   `TextMuted`, `Accent`, `AccentHover`, `AccentPressed`, `AccentText`,
   `Danger`, `Warning`, `Success`, `Selection`, `Focus`, `Scrollbar`,
@@ -400,7 +400,10 @@ Create colors with package `style`:
   dark in a light theme and light in a dark one, as tooltips and toasts
   stand out from what they are over, and `MenuHighlight` with
   `MenuHighlightText`: the item highlighted in a drawn menu, a select or a
-  combobox, the accent unless the theme sets them.
+  combobox, the accent unless the theme sets them, and `SelectionHandle`:
+  the handles of a touch screen's selection and caret, drawn over the
+  page, the accent unless the theme sets it (a theme whose accent is a
+  fill with text on it sets one that stands out from its background).
 - **`s.LightDark(light, dark)`** creates an adaptive color that resolves
   to `light` in light themes and `dark` in dark themes at paint time,
   without bindings (define pairs once as package variables; up to 224
