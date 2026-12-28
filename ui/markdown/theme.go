@@ -188,7 +188,7 @@ func DefaultTheme(t *ui.Theme) *Theme {
 		CodeLineHeight:      1.4,
 		Text:                p.Text,
 		Muted:               p.TextMuted,
-		Link:                p.Accent,
+		Link:                p.AccentMark,
 		Strong:              p.Text,
 		StrongWeight:        style.Semibold,
 		Code:                p.Text,

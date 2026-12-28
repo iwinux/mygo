@@ -418,7 +418,7 @@ func (o *codeInput) draw(p *Painter, r Rect) {
 	if focused && a == b {
 		active = min(ed.caret, o.n-1)
 	}
-	accent := style.Palette.Accent
+	accent := style.Palette.AccentMark
 	if invalid {
 		accent = style.Palette.Danger
 	}

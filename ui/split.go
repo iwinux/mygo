@@ -282,7 +282,7 @@ func split(c *Context, size *Signal[float32], first, second func(), vertical, pe
 			if vertical {
 				line = Rect{d.X, d.Y + (d.H-1)/2, d.W, 1}
 			}
-			p.Fill(line, style.Palette.Accent, 0)
+			p.Fill(line, style.Palette.AccentMark, 0)
 		}
 	})
 	el.Children(func() {
@@ -318,7 +318,7 @@ func split(c *Context, size *Signal[float32], first, second func(), vertical, pe
 			if !s.gapSet {
 				c := style.Palette.Border
 				if s.lineShown() {
-					c = style.Palette.Accent
+					c = style.Palette.AccentMark
 				}
 				p.Fill(r, c, 0)
 			}

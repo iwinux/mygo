@@ -105,6 +105,9 @@ func DefaultTheme(t *ui.Theme) *Theme {
 		IndentGuide: t.Border.Alpha(0.55),
 		Whitespace:  t.TextMuted.Alpha(0.45),
 	}
+	if t.AccentMark.IsSet() {
+		ct.Cursor = t.AccentMark
+	}
 	ct.ActiveLineNumber = t.Text
 	ct.StickyBorder = mixLab(t.Background, t.Text, 0.25)
 	ct.InactiveSelection = t.Selection.Alpha(0.55)

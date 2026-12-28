@@ -215,7 +215,7 @@ type Colors struct {
 	Text      Color
 	TextMuted Color
 	// Accent colors primary buttons, checked controls and focus rings;
-	// AccentText is text on it.
+	// AccentText is text on it. AccentMark is it as a mark on the page.
 	Accent        Color
 	AccentHover   Color
 	AccentPressed Color
@@ -242,9 +242,9 @@ type Colors struct {
 	// MenuHighlightText is text on it.
 	MenuHighlight     Color
 	MenuHighlightText Color
-	// SelectionHandle colors the handles of a touch screen's selection
-	// and caret.
-	SelectionHandle Color
+	// AccentMark is the accent drawn as a mark on the page (a border,
+	// a link, a track, a handle), not as a ground with AccentText on it.
+	AccentMark Color
 }
 
 // Palette names the colors of the window's theme: an element given
@@ -256,7 +256,7 @@ var Palette = Colors{
 	AccentPressed: tok(10), AccentText: tok(11), Danger: tok(12), Warning: tok(13),
 	Success: tok(14), Selection: tok(15), Focus: tok(16), Scrollbar: tok(17), BorderStrong: tok(18),
 	Inverse: tok(19), InverseText: tok(20), MenuHighlight: tok(21), MenuHighlightText: tok(22),
-	SelectionHandle: tok(23),
+	AccentMark: tok(23),
 }
 
 func tok(i uint8) Color { return Color{token: i, A: 255, set: true} }

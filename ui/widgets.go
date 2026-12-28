@@ -199,7 +199,7 @@ var (
 		return style.Of(
 			style.Width(16), style.Height(16), style.Radius(4), style.BorderWidth(1), style.BorderColor(style.Palette.BorderStrong),
 			style.Background(style.Palette.Background), style.NoShrink(true),
-			style.GroupHover(style.BorderColor(style.Palette.Accent)),
+			style.GroupHover(style.BorderColor(style.Palette.AccentMark)),
 		)
 	}}
 	checkedBoxStyle = &lazyStyle{make: func() style.Attr {
@@ -252,7 +252,7 @@ func Switch(on *Signal[bool], label string) Element {
 			t := p.Theme()
 			pos := k.at(p, 140*time.Millisecond)
 			off := t.Resolve(t.Border).Mix(t.Resolve(t.Text), 0.15)
-			p.Fill(r, off.Mix(t.Resolve(t.Accent), pos), r.H/2)
+			p.Fill(r, off.Mix(t.Resolve(style.Palette.AccentMark), pos), r.H/2)
 			if e.rtlAt(tid) {
 				// The direction where it is, as it changes.
 				pos = 1 - pos
@@ -349,7 +349,7 @@ func fromEnd(e *engine, id nodeID) bool {
 // color, over a track in its Background, the theme's Border.
 func ProgressBar[V FloatValue](value V) Element {
 	c := here()
-	el := c.add(kindBox).baseStyle(style.Height(6), style.Radius(3), style.Background(style.Palette.Border), style.MinWidth(40), style.TextColor(style.Palette.Accent)).
+	el := c.add(kindBox).baseStyle(style.Height(6), style.Radius(3), style.Background(style.Palette.Border), style.MinWidth(40), style.TextColor(style.Palette.AccentMark)).
 		Role(RoleProgress)
 	e := c.e
 	id := el.id

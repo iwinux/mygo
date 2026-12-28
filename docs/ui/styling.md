@@ -400,10 +400,9 @@ Create colors with package `style`:
   dark in a light theme and light in a dark one, as tooltips and toasts
   stand out from what they are over, and `MenuHighlight` with
   `MenuHighlightText`: the item highlighted in a drawn menu, a select or a
-  combobox, the accent unless the theme sets them, and `SelectionHandle`:
-  the handles of a touch screen's selection and caret, drawn over the
-  page, the accent unless the theme sets it (a theme whose accent is a
-  fill with text on it sets one that stands out from its background).
+  combobox, the accent unless the theme sets them, and `AccentMark`: the
+  accent as a mark on the page, not as a ground with `AccentText` on it
+  (see [Themes and preferences](#themes-and-preferences)).
 - **`s.LightDark(light, dark)`** creates an adaptive color that resolves
   to `light` in light themes and `dark` in dark themes at paint time,
   without bindings (define pairs once as package variables; up to 224
@@ -456,6 +455,16 @@ c.SetTheme(&t)
 ```
 
 - `c.Theme()` returns the window's active `*ui.Theme`.
+- `Accent` is a ground wherever text sits on it (a primary button, a
+  checked box, a chosen row) and `AccentText` is that text. Where a
+  control draws the accent as a mark against the page instead (a focused
+  field's border, a link, a switch's track, a slider's fill, a tab's
+  underline, the handles of a touch selection), it draws `AccentMark`,
+  which is `Accent` unless the theme sets it. A theme whose accent is a
+  bright or pale fill with dark text on it, as yellow, sets `AccentMark`
+  to a color that stands out from its `Background` and `Surface`:
+  `t.AccentMark = s.Hex("#a16207")`. `WithAccent` and `WithPreferences`
+  leave it as set.
 - `c.SetTheme(t)` locks the window to `t`; `c.SetTheme(nil)` resumes
   following the system appearance.
 - `c.SetThemes(light, dark)` follows the system's light/dark setting with

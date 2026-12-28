@@ -118,7 +118,7 @@ func slider(c *Context, value *Signal[float64], lo, hi, step float64) Element {
 			p.Fill(k, style.RGBA(255, 255, 255, 0.1*h), k.H/2)
 		}
 		p.Fill(Rect{r.X, y - th/2, r.W, th}, style.Palette.Border, th/2)
-		p.Fill(fill, style.Palette.Accent, th/2)
+		p.Fill(fill, style.Palette.AccentMark, th/2)
 		paintTicks(p, r, ticks, y+knobH/2+4)
 		paintKnob(p, k, h)
 	})
@@ -425,7 +425,7 @@ func RangeSlider(low, high *Signal[float64], lo, hi, step float64) Element {
 		}
 		g := held.at(p, 150*time.Millisecond)
 		p.Fill(Rect{r.X, y - th/2, r.W, th}, style.Palette.Border, th/2)
-		p.Fill(Rect{min(x0, x1), y - th/2, abs32(x1 - x0), th}, style.Palette.Accent, th/2)
+		p.Fill(Rect{min(x0, x1), y - th/2, abs32(x1 - x0), th}, style.Palette.AccentMark, th/2)
 		paintTicks(p, r, ticks, y+knobH/2+4)
 		for k, x := range [2]float32{x0, x1} {
 			h := float32(0)

@@ -58,7 +58,7 @@ func editableLooksOf() *editableLooks {
 			text: style.Of(edge, style.BorderColor(style.Transparent)),
 			input: style.Of(edge,
 				style.MinWidth(80), style.Overflow(style.Clip), style.Cursor(style.CursorText),
-				style.Background(style.Palette.Background), style.BorderColor(style.Palette.Accent)),
+				style.Background(style.Palette.Background), style.BorderColor(style.Palette.AccentMark)),
 		}
 	})
 }

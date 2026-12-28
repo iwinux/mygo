@@ -35,7 +35,7 @@ type Theme struct {
 	Text      style.Color
 	TextMuted style.Color
 	// Accent colors primary buttons, checked controls and focus rings;
-	// AccentText is text on it.
+	// AccentText is text on it. AccentMark is it as a mark on the page.
 	Accent        style.Color
 	AccentHover   style.Color
 	AccentPressed style.Color
@@ -84,13 +84,19 @@ type Theme struct {
 	// and Text.
 	MenuHighlight     style.Color
 	MenuHighlightText style.Color
-	// SelectionHandle colors the handles that a finger drags to move the
-	// selection and the caret on a touch screen: Android's teardrops and
-	// iOS's bars and knobs. They are drawn over the page as content, not
-	// on a control, so a theme whose Accent is a fill with text on it
-	// (a pale or bright one) sets a color that stands out from its
-	// Background. Left zero, it is Accent.
-	SelectionHandle style.Color
+	// AccentMark is the accent where a control draws it as a mark on the
+	// page, not as a ground with AccentText on it: the border of a field
+	// with the focus, a link's text, a switch's track under its knob, the
+	// filled part of a slider or a progress bar, a tab's underline, the
+	// line that shows where a drag drops, the handles of a touch
+	// selection, the caret of a code editor. What has AccentText or other
+	// content chosen to sit on it, as a primary button, a checked box or
+	// a chosen row, stays Accent. A theme whose Accent is a bright or pale
+	// fill with dark text on it, right for those, sets a color that stands
+	// out from its Background and Surface here. Left zero, it is Accent.
+	// It follows InactiveAccent in a window not drawn active; WithAccent
+	// and WithPreferences leave it as it is.
+	AccentMark style.Color
 	// Radius rounds the corners of the built-in controls in the theme: 6
 	// in LightTheme and DarkTheme, which their corners are made for, so
 	// that those rounder or squarer than a button's (a menu's 8, a
@@ -196,8 +202,8 @@ func (t *Theme) token(i int) style.Color {
 		}
 		return t.AccentText
 	case 23:
-		if t.SelectionHandle.IsSet() {
-			return t.SelectionHandle
+		if t.AccentMark.IsSet() {
+			return t.AccentMark
 		}
 		return t.Accent
 	}

@@ -156,7 +156,7 @@ func calendarView(c *Context, date *Signal[time.Time], cal *calendar) Element {
 					s[1] = style.Background(style.Palette.SurfaceHover)
 				}
 				if n == v.today {
-					s[2] = style.Of(style.BorderWidth(1), style.BorderColor(style.Palette.Accent))
+					s[2] = style.Of(style.BorderWidth(1), style.BorderColor(style.Palette.AccentMark))
 				}
 				return style.Of(s[:]...)
 			}))

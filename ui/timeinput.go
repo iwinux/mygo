@@ -100,7 +100,7 @@ func TimeInput(tm *Signal[time.Time]) Element {
 	within := NewSignal(0)
 	group.Style(style.Dynamic(func() style.Attr {
 		if within.Get() > 0 {
-			return style.BorderColor(style.Palette.Accent)
+			return style.BorderColor(style.Palette.AccentMark)
 		}
 		return style.Attr{}
 	}))

@@ -26,7 +26,7 @@ func toggleLooksOf() *toggleLooks {
 			dot: style.Of(
 				style.Width(16), style.Height(16), style.Radius(8), style.NoShrink(true),
 				style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.BorderStrong),
-				style.GroupHover(style.BorderColor(style.Palette.Accent)),
+				style.GroupHover(style.BorderColor(style.Palette.AccentMark)),
 			),
 			dotOn:  style.Of(style.Background(style.Palette.Accent), style.BorderColor(style.Transparent), style.GroupHover(style.BorderColor(style.Transparent))),
 			group:  style.Of(style.Gap(8), style.NoShrink(true)),

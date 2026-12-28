@@ -279,7 +279,7 @@ func (tb *TableElement[T, K]) styleCell(s *tableStrip, j int) {
 		// The border in the block's own color, the accent without one.
 		border = tb.look.Cell
 		if !border.IsSet() {
-			border = style.Palette.Accent
+			border = style.Palette.AccentMark
 		}
 	}
 	e.setBase(id, look)
