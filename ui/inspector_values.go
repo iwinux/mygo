@@ -79,7 +79,8 @@ func fmtEdges(e style.Edges) string {
 // paletteNames are the names of Palette's colors, by token.
 var paletteNames = [...]string{"", "Background", "Surface", "SurfaceHover", "SurfacePressed", "Border", "Text",
 	"TextMuted", "Accent", "AccentHover", "AccentPressed", "AccentText", "Danger", "Warning", "Success",
-	"Selection", "Focus", "Scrollbar"}
+	"Selection", "Focus", "Scrollbar", "BorderStrong", "Inverse", "InverseText", "MenuHighlight", "MenuHighlightText",
+	"AccentMark"}
 
 func fmtColor(c style.Color) string {
 	switch {

@@ -32,7 +32,7 @@ func Switch(on *ui.Signal[bool], label string) ui.Element {
 	onColor := style.RGB(0x34, 0xC7, 0x59)
 	if !cupertino {
 		w, h = 52, 32
-		onColor = style.Palette.Accent
+		onColor = style.Palette.AccentMark
 	}
 	sw := ui.Box().Style(style.Dynamic(func() style.Attr {
 		bg := style.Palette.Border

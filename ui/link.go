@@ -7,7 +7,7 @@ import (
 
 // linkStyle is the look of a Link.
 var linkStyle = &lazyStyle{make: func() style.Attr {
-	return style.Of(style.TextColor(style.Palette.Accent), style.Cursor(style.CursorPointer), style.Hover(style.Underline(true)))
+	return style.Of(style.TextColor(style.Palette.AccentMark), style.Cursor(style.CursorPointer), style.Hover(style.Underline(true)))
 }}
 
 // linkContrast is what a Link adds under HighContrast.

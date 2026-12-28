@@ -35,10 +35,10 @@ var (
 			style.Hover(style.Background(style.Palette.SurfaceHover)), style.Checked(style.Background(style.Palette.Selection), style.TextColor(style.Palette.Text)))
 	}}
 	inspValue = &lazyStyle{make: func() style.Attr {
-		return style.Of(style.TextColor(style.Palette.Accent), style.Cursor(style.CursorText))
+		return style.Of(style.TextColor(style.Palette.AccentMark), style.Cursor(style.CursorText))
 	}}
 	inspLink = &lazyStyle{make: func() style.Attr {
-		return style.Of(style.TextColor(style.Palette.Accent), style.Cursor(style.CursorPointer), style.Hover(style.Underline(true)))
+		return style.Of(style.TextColor(style.Palette.AccentMark), style.Cursor(style.CursorPointer), style.Hover(style.Underline(true)))
 	}}
 )
 
@@ -847,7 +847,7 @@ func (in *inspector) perfView() {
 				x := r.X + float32(inspHistory-len(frames)+i)*w
 				hp := (r.H/2 - 2) * float32(frames[i].Painted) / float32(most)
 				hm := (r.H/2 - 2) * float32(frames[i].Measured) / float32(most)
-				p.Fill(Rect{x, mid - hp, max(w-1, 1), hp}, style.Palette.Accent, 0)
+				p.Fill(Rect{x, mid - hp, max(w-1, 1), hp}, style.Palette.AccentMark, 0)
 				p.Fill(Rect{x, mid, max(w-1, 1), hm}, style.Palette.Warning, 0)
 			}
 		})

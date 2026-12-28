@@ -121,7 +121,7 @@ func defaultTheme() Theme {
 	th := Theme{
 		Text:                p.Text,
 		Muted:               p.TextMuted,
-		Link:                p.Accent,
+		Link:                p.AccentMark,
 		Caret:               p.Text,
 		Selection:           p.Selection,
 		CodeFont:            "monospace",

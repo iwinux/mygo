@@ -275,7 +275,7 @@ func ActionSheet(open *ui.Signal[bool], o ActionSheetOptions, actions ...Action)
 					style.Background(style.Palette.Surface), style.Radius(14), pressStyle()).Role(ui.RoleButton).Label(cancelLabel).
 					Focusable().OnClick(func() { open.Set(false) })
 				cancel.Children(func() {
-					ui.Text(cancelLabel).Style(style.FontWeight(style.Bold), style.TextColor(style.Palette.Accent), style.FontSize(20))
+					ui.Text(cancelLabel).Style(style.FontWeight(style.Bold), style.TextColor(style.Palette.AccentMark), style.FontSize(20))
 				})
 			})
 		})
@@ -303,7 +303,7 @@ func ActionSheet(open *ui.Signal[bool], o ActionSheetOptions, actions ...Action)
 }
 
 func actionRow(a Action, open *ui.Signal[bool], height float32, centered bool) {
-	color := style.Palette.Accent
+	color := style.Palette.AccentMark
 	size := float32(20)
 	justify := style.Center
 	if !centered {

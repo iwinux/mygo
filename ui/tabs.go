@@ -73,7 +73,7 @@ func Tabs(selected *Signal[int], labels ...string) *ChoiceElement {
 		// The line under the tab chosen.
 		tab.Draw(func(p *Painter, r Rect) {
 			if e.n(id).state&stateChecked != 0 {
-				p.Fill(Rect{r.X + 6, r.Y + r.H - 2, r.W - 12, 2}, style.Palette.Accent, 1)
+				p.Fill(Rect{r.X + 6, r.Y + r.H - 2, r.W - 12, 2}, style.Palette.AccentMark, 1)
 			}
 		})
 	}

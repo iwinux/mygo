@@ -147,5 +147,5 @@ func (d *itemDrag) dragPaint(p *Painter) {
 		return
 	}
 	line, box = d.e.posedRect(d.grid, line), d.e.posedRect(d.grid, box)
-	p.Clip(box, 0, func() { p.Fill(line, style.Palette.Accent, 1) })
+	p.Clip(box, 0, func() { p.Fill(line, style.Palette.AccentMark, 1) })
 }

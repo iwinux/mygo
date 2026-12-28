@@ -234,7 +234,7 @@ ui.Row().Style(row, s.When(func() bool { return picked.Get() == id }, selected))
 
 ### 主题令牌和自适应颜色对
 
-- **`s.Palette`** 指代当前主题的 23 种颜色：`Background`、`Surface`、`SurfaceHover`、`SurfacePressed`、`Border`、`Text`、`TextMuted`、`Accent`、`AccentHover`、`AccentPressed`、`AccentText`、`Danger`、`Warning`、`Success`、`Selection`、`Focus`、`Scrollbar`、`BorderStrong`、`Inverse` 和 `InverseText`（反转的主题，浅色主题中为深色，深色主题中为浅色，让工具提示和 toast 从下面的内容中突出），以及 `MenuHighlight` 和 `MenuHighlightText`（在窗口中绘制的菜单、选择器和组合框中高亮项的颜色，主题未设置时使用强调色），以及 `SelectionHandle`（触摸屏上选区和光标的手柄颜色，绘制在页面内容之上；主题未设置时使用强调色，强调色是带文字的填充色的主题可以设置一个在背景上醒目的颜色）。
+- **`s.Palette`** 指代当前主题的 23 种颜色：`Background`、`Surface`、`SurfaceHover`、`SurfacePressed`、`Border`、`Text`、`TextMuted`、`Accent`、`AccentHover`、`AccentPressed`、`AccentText`、`Danger`、`Warning`、`Success`、`Selection`、`Focus`、`Scrollbar`、`BorderStrong`、`Inverse` 和 `InverseText`（反转的主题，浅色主题中为深色，深色主题中为浅色，让工具提示和 toast 从下面的内容中突出），以及 `MenuHighlight` 和 `MenuHighlightText`（在窗口中绘制的菜单、选择器和组合框中高亮项的颜色，主题未设置时使用强调色），以及 `AccentMark`（强调色作为页面上的标记，而不是带 `AccentText` 文字的底色，见下文的“主题和偏好设置”；主题未设置时使用强调色）。
 - **`s.LightDark(light, dark)`** 创建一个自适应颜色，在绘制时于浅色主题中解析为 `light`，在深色主题中解析为 `dark`，无需绑定（作为包变量只定义一次；最多追踪 224 个不同的颜色对）：
 
 ```go
@@ -271,6 +271,7 @@ c.SetTheme(&t)
 ```
 
 - `c.Theme()` 返回窗口当前的 `*ui.Theme`。
+- 强调色上有文字的地方（主按钮、选中的复选框、选中的行）是底色，`AccentText` 是其上的文字。控件把强调色画成页面上的标记时（获得焦点的输入框边框、链接、开关的轨道、滑块的填充、标签页的下划线、触摸选区的手柄），画的是 `AccentMark`，主题未设置时它就是 `Accent`。强调色是明亮或浅色填充、其上用深色文字的主题（如黄色），可以把 `AccentMark` 设为在 `Background` 和 `Surface` 上醒目的颜色：`t.AccentMark = s.Hex("#a16207")`。`WithAccent` 和 `WithPreferences` 不改动它。
 - `c.SetTheme(t)` 把窗口锁定为 `t`；`c.SetTheme(nil)` 恢复跟随系统外观。
 - `c.SetThemes(light, dark)` 以你自己的一对主题跟随系统的浅色/深色设置（`c.SetThemes(nil, nil)` 恢复默认值）。
 - `ui.Theme` 包含 `Dark`、20 种调色板颜色、`Radius`、`FontSize`、`Font`、`Spacing`、`FocusRingWidth`、`FocusRingOffset`、`ScrollbarWidth`、`ScrollbarStyle`、`TooltipDelay`（默认 `0.6s`；为负时立即显示）和 `TooltipWarm`（一条提示隐藏后多久之内下一条立即显示；为负时从不）。

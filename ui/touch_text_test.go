@@ -2051,7 +2051,7 @@ func TestEditMenuLeavesTheClipboardUnread(t *testing.T) {
 
 // TestTouchTextHandleColour: the handles of a touch selection and caret,
 // Android's teardrops and iOS's knobs, are drawn in the theme's
-// SelectionHandle, and in its Accent while that is left zero.
+// AccentMark, and in its Accent while that is left zero.
 func TestTouchTextHandleColour(t *testing.T) {
 	handle := style.Hex("#d6249f")
 	hold := func(tt *Tester) (start, end platform.RectF) {
@@ -2083,7 +2083,7 @@ func TestTouchTextHandleColour(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			th := LightTheme()
-			th.SelectionHandle = tc.set
+			th.AccentMark = tc.set
 			want := tc.want(th)
 			newTester := func() *Tester {
 				tt := NewTester(func() {

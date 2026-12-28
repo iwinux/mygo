@@ -96,7 +96,7 @@ func BottomBar(selected *ui.Signal[int], buttons ...BarButton) ui.Element {
 			on := func() bool { return selected.Get() == i }
 			color := func() style.Color {
 				if on() {
-					return style.Palette.Accent
+					return style.Palette.AccentMark
 				}
 				return style.Palette.TextMuted
 			}

@@ -52,7 +52,7 @@ type SpansValue interface {
 
 // linkSpan is the look of a run that is a link.
 var linkSpan = &lazyStyle{make: func() style.Attr {
-	return style.Of(style.TextColor(style.Palette.Accent), style.Hover(style.Underline(true)))
+	return style.Of(style.TextColor(style.Palette.AccentMark), style.Hover(style.Underline(true)))
 }}
 
 // RichText returns a paragraph made of the elements content makes, as

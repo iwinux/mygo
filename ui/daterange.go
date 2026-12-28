@@ -298,7 +298,7 @@ func rangeCalendarView(c *Context, r *Signal[DateRange], rc *rangeCal) Element {
 									a[0] = style.Background(style.Palette.SurfaceHover)
 								}
 								if n == v.today {
-									a[1] = style.Of(style.BorderWidth(1), style.BorderColor(style.Palette.Accent))
+									a[1] = style.Of(style.BorderWidth(1), style.BorderColor(style.Palette.AccentMark))
 								}
 								return style.Of(a[:]...)
 							})).Children(func() { Text(v.dayNumeral(day)) })

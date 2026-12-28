@@ -226,7 +226,7 @@ var (
 	baseEditorStyle = style.Of(style.Overflow(style.Scroll), style.Grow(1), style.Padding(0), style.Cursor(style.CursorText), style.MinHeight(40))
 	editorStyle     = style.Of(baseEditorStyle,
 		style.Background(style.Palette.Surface), style.BorderWidth(editorBorder), style.BorderColor(style.Palette.Border), style.Radius(6), sa.ThemeRadius(), style.MinHeight(120),
-		style.Focused(style.BorderColor(style.Palette.Accent)))
+		style.Focused(style.BorderColor(style.Palette.AccentMark)))
 	rowStyle = style.Of(style.Direction(style.Vertical), style.Align(style.Stretch), style.Padding(0))
 )
 

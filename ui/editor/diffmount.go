@@ -461,7 +461,7 @@ func (d *DiffState) mountDivider() ui.Element {
 				bg = style.Transparent
 			}
 			if held.Get() || div.FocusVisible() {
-				bg = style.Palette.Accent
+				bg = style.Palette.AccentMark
 			}
 			return style.Background(bg)
 		})).
@@ -502,7 +502,7 @@ func (d *DiffState) mountGrip() ui.Element {
 				bg = style.Transparent
 			}
 			if held.Get() || div.FocusVisible() {
-				bg = style.Palette.Accent
+				bg = style.Palette.AccentMark
 			}
 			return style.Of(style.Position(style.Absolute), style.Left((dividerGrip-1)/2), style.Top(0), style.Bottom(0), style.Width(1), style.Background(bg))
 		}))

@@ -214,19 +214,19 @@ func TestCellsStyleZeroDrawsAsTheAccent(t *testing.T) {
 		}
 	}
 	// The cursor out of the block, in a row a Cmd-click took out of the
-	// choice: its border is the accent alone.
+	// choice: its border is the accent's mark alone.
 	clickWith(tt, "r1c1", Cmd)
 	if s.tb.CellSelected(1, 1) {
 		t.Fatal("Cmd-clicking the cursor's cell kept its row chosen")
 	}
-	if c := s.cursorBorder(1, 1); c != style.Palette.Accent {
-		t.Errorf("the cursor's border out of the block is %v, not the accent", c)
+	if c := s.cursorBorder(1, 1); c != style.Palette.AccentMark {
+		t.Errorf("the cursor's border out of the block is %v, not the accent's mark", c)
 	}
 }
 
 // A CellsStyle's cursor border takes the block's text color in the block
-// and the block's own out of it, or the accent and its text when they are
-// zero.
+// and the block's own out of it, or the accent's text and its mark when
+// they are zero.
 func TestCellsStyleCursorBorder(t *testing.T) {
 	green, red := style.RGB(0, 160, 0), style.RGB(200, 0, 0)
 	for _, tc := range []struct {
@@ -248,6 +248,7 @@ func TestCellsStyleCursorBorder(t *testing.T) {
 				return c
 			}
 			bg, text := or(style.Palette.Accent, tc.style.Cell), or(style.Palette.AccentText, tc.style.CellText)
+			edge := or(style.Palette.AccentMark, tc.style.Cell)
 			tt.Click("r1c2")
 			tt.Key(Shift, KeyLeft)
 			if st := tt.e.style(cellNode(tt, "r1c1")); st.Background != bg || st.TextColor != text {
@@ -257,8 +258,8 @@ func TestCellsStyleCursorBorder(t *testing.T) {
 				t.Errorf("the cursor's border in the block is %v, not the text color %v", c, text)
 			}
 			clickWith(tt, "r1c1", Cmd)
-			if c := s.cursorBorder(1, 1); c != bg {
-				t.Errorf("the cursor's border out of the block is %v, not %v", c, bg)
+			if c := s.cursorBorder(1, 1); c != edge {
+				t.Errorf("the cursor's border out of the block is %v, not %v", c, edge)
 			}
 		})
 	}

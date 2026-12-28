@@ -118,7 +118,7 @@ func (e *engine) drawnScoped(t *Theme) *Theme {
 func dimmed(t *Theme) *Theme {
 	d := *t
 	a := t.Resolve(t.InactiveAccent)
-	d.Accent, d.AccentHover, d.AccentPressed = a, a, a
+	d.Accent, d.AccentHover, d.AccentPressed, d.AccentMark = a, a, a, a
 	d.Selection = withAlpha(a, t.Resolve(t.Selection).A)
 	return &d
 }

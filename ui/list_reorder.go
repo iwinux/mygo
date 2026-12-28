@@ -273,8 +273,8 @@ func (d *rowDrag) dragPaint(p *Painter) {
 	line, box = d.e.posedRect(d.list, line), d.e.posedRect(d.list, box)
 	p.clip = box
 	p.Clip(box, 0, func() {
-		p.Fill(line, style.Palette.Accent, 1)
-		p.Fill(dot, style.Palette.Accent, min(dot.W, dot.H)/2)
+		p.Fill(line, style.Palette.AccentMark, 1)
+		p.Fill(dot, style.Palette.AccentMark, min(dot.W, dot.H)/2)
 	})
 }
 

@@ -101,7 +101,7 @@ func (d *tabDrag) dragPaint(p *Painter) {
 		clip = clip.Intersect(st.clipTo(e.absRect(cb.row.id)))
 	}
 	line, clip = e.posedRect(cb.row.id, line), e.posedRect(cb.row.id, clip)
-	p.Clip(clip, 0, func() { p.Fill(line, style.Palette.Accent, 1) })
+	p.Clip(clip, 0, func() { p.Fill(line, style.Palette.AccentMark, 1) })
 }
 
 // shownTabs calls fn with the tabs laid out and their boxes in the

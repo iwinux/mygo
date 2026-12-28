@@ -92,12 +92,12 @@ var (
 	tableEdgeLTR = &lazyStyle{make: func() style.Attr {
 		return style.Of(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Right(0), style.Width(tableGrip),
 			style.Cursor(style.CursorResizeColumn), style.TextColor(style.Palette.Border),
-			style.Hover(style.TextColor(style.Palette.Accent)), style.Pressed(style.TextColor(style.Palette.Accent)))
+			style.Hover(style.TextColor(style.Palette.AccentMark)), style.Pressed(style.TextColor(style.Palette.AccentMark)))
 	}}
 	tableEdgeRTL = &lazyStyle{make: func() style.Attr {
 		return style.Of(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(0), style.Width(tableGrip),
 			style.Cursor(style.CursorResizeColumn), style.TextColor(style.Palette.Border),
-			style.Hover(style.TextColor(style.Palette.Accent)), style.Pressed(style.TextColor(style.Palette.Accent)))
+			style.Hover(style.TextColor(style.Palette.AccentMark)), style.Pressed(style.TextColor(style.Palette.AccentMark)))
 	}}
 )
 

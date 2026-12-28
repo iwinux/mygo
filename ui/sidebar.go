@@ -420,7 +420,7 @@ func SidebarItem[V StringValue](id string, icon *SVG, label V) Element {
 				if chosen() && sb.focused.Get() {
 					return style.Of(style.Width(16), style.Height(16), style.TextColor(style.Palette.AccentText))
 				}
-				return style.Of(style.Width(16), style.Height(16), style.TextColor(style.Palette.Accent))
+				return style.Of(style.Width(16), style.Height(16), style.TextColor(style.Palette.AccentMark))
 			}))
 		}
 		Text(label).Style(style.Grow(1), style.SingleLine(true))

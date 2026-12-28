@@ -797,7 +797,7 @@ func TestLinkColor(t *testing.T) {
 				t.Errorf("the citation is %v", style.Resolve(sp.Style).TextColor())
 			}
 		case "a link":
-			if style.Resolve(sp.Style).TextColor() != style.Palette.Accent {
+			if style.Resolve(sp.Style).TextColor() != style.Palette.AccentMark {
 				t.Errorf("the link is %v", style.Resolve(sp.Style).TextColor())
 			}
 		}
