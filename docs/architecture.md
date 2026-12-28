@@ -1466,7 +1466,11 @@ exclude `ios` and `android`, which their constraints otherwise include.
   Android's text is Minikin's and Skia's, through the host's `Paint`
   (`internal/text/paint_android.go`): an engine sharing the browsers'
   layout of grapheme clusters (`clusters.go`), whose words the host
-  measures (`getTextRunAdvances`) and whose clusters it draws. These calls go
+  measures (`getTextRunAdvances`) and whose clusters it draws, but a
+  ligature: Minikin gives its whole advance to the first character it joins
+  and none to the others, and the clusters of no width after one (not
+  controls, spaces or marks) are drawn with it as one glyph, even where
+  UAX #14 would break between them ("a->b"). These calls go
   straight to the host on the caller's thread (`callHere`, which joins the
   JVM), a screen of new text being hundreds of them. Frames come
   at the display's refreshes (CADisplayLink, Choreographer) when asked,

@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"unicode"
+	"unicode/utf16"
 
 	"github.com/go-text/typesetting/bidi"
 	"github.com/go-text/typesetting/segmenter"
@@ -30,7 +31,7 @@ type clusterEngine struct {
 	// System last let go of them.
 	glyphs *glyphTexts
 	// words caches the pen positions of the clusters of words.
-	words map[wordKey][]float32
+	words map[wordKey]wordPens
 }
 
 // Unlike shapeScratch, which holds the lines of a whole layout,
@@ -50,7 +51,9 @@ type clusterHost interface {
 	measure(f *Font, text string, noKern bool) float32
 	// pens returns the pen positions of the boundaries of the clusters
 	// of a word, bounds into text, from 0 at its start, as the stack lays
-	// the word out, or nil for the engine to measure them.
+	// the word out, or nil for the engine to measure them. A cluster the
+	// font joins to the one before it, as a ligature's, takes no width:
+	// its pen is the one before it (see penPositions).
 	pens(f *Font, text []rune, bounds []int, noKern bool) []float32
 }
 
@@ -101,6 +104,15 @@ func (g *glyphTexts) run(id uint32) textRun {
 	return textRun{}
 }
 
+// wordPens are the pen positions of the clusters' boundaries of a word, and
+// whether the host gave them: only then does a cluster of no width say it
+// is joined to the one before it, rather than that the engine's estimate
+// of its position, which kerning may fold into the cluster before, ran out.
+type wordPens struct {
+	at   []float32
+	host bool
+}
+
 type wordKey struct {
 	font   *Font
 	word   string
@@ -110,7 +122,7 @@ type wordKey struct {
 func (e *clusterEngine) init(host clusterHost) {
 	e.host = host
 	e.glyphs = newGlyphTexts()
-	e.words = map[wordKey][]float32{}
+	e.words = map[wordKey]wordPens{}
 }
 
 // forgetGlyphs lets go of the glyphs and the measurements, which Fonts
@@ -278,6 +290,7 @@ func (e *clusterEngine) shape(text []rune, style Style, spans []Span, width floa
 		bounds = append(bounds, g.Offset)
 	}
 	bounds = append(bounds, len(text))
+	breaks = e.unbreakLigatures(text, breaks, bounds, fontAt, levels, styles, fonts)
 
 	// The clusters of each piece of text between breaks, of one style and
 	// direction, measured as a word.
@@ -451,6 +464,51 @@ func (e *clusterEngine) shape(text []rune, style Style, spans []Span, width floa
 	return out
 }
 
+// unbreakLigatures returns breaks less the opportunities inside a ligature
+// of the host: UAX #14 breaks "a->b" after the hyphen, but the host joins
+// "->" there, which pieces measured apart would never see. Only the host's
+// pens say (see joinedByFont), and only symbols and punctuation, the
+// characters ligatures are made of, either side of an opportunity are worth
+// asking it about.
+func (e *clusterEngine) unbreakLigatures(text []rune, breaks, bounds []int, fontAt []uint8, levels []bidi.Level, styles []Style, fonts []*Font) []int {
+	// ligatureReach is how many clusters either side of a break the host is
+	// asked about: more than any font's ligature has.
+	const ligatureReach = 3
+	symbol := func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSymbol(r) }
+	kept := breaks[:0]
+	for _, br := range breaks {
+		if br > 0 && br < len(text) && symbol(text[br-1]) && symbol(text[br]) &&
+			fontAt[br-1] == fontAt[br] && levels[br-1] == levels[br] && e.joinedAcross(text, br, bounds, fontAt, levels, noKern(styles[fontAt[br]]), fonts[fontAt[br]], ligatureReach) {
+			continue
+		}
+		kept = append(kept, br)
+	}
+	return kept
+}
+
+// joinedAcross reports whether the host joins the cluster at rune br of
+// text to the one before it, asking it about the reach clusters either side
+// of br of the same style and direction, and no space.
+func (e *clusterEngine) joinedAcross(text []rune, br int, bounds []int, fontAt []uint8, levels []bidi.Level, noKern bool, f *Font, reach int) bool {
+	g, _ := slices.BinarySearch(bounds, br)
+	near := func(i int) bool {
+		return fontAt[i] == fontAt[br] && levels[i] == levels[br] && !unicode.IsSpace(text[i])
+	}
+	lo, hi := g, g
+	for lo > max(g-reach, 0) && near(bounds[lo-1]) {
+		lo--
+	}
+	for hi < min(g+reach, len(bounds)-1) && near(bounds[hi]) {
+		hi++
+	}
+	if g == lo || g == hi {
+		return false
+	}
+	pens := e.host.pens(f, text[bounds[lo]:bounds[hi]], rebase(bounds[lo:hi+1], bounds[lo]), noKern)
+	k := g - lo
+	return pens != nil && pens[k] > 0 && pens[k+1] == pens[k] && joinedByFont(text[br])
+}
+
 // drawnGlyph returns the glyph that draws a cluster: its piece of the
 // word around it, for a runHost, or its text. A cluster of a
 // right-to-left run goes in a right-to-left isolate, in which the host
@@ -525,10 +583,12 @@ func (e *clusterEngine) measureWord(out []cluster, text []rune, bounds []int, ct
 func (e *clusterEngine) measureClusters(out []cluster, text []rune, bounds []int, f *Font, spacing float32, noKern bool, level bidi.Level) []cluster {
 	start, end := bounds[0], bounds[len(bounds)-1]
 	key := wordKey{f, string(text[start:end]), noKern}
-	pens, ok := e.words[key]
+	wp, ok := e.words[key]
 	if !ok {
-		pens = e.host.pens(f, text[start:end], rebase(bounds, start), noKern)
+		wp.at = e.host.pens(f, text[start:end], rebase(bounds, start), noKern)
+		wp.host = wp.at != nil
 	}
+	pens := wp.at
 	if !ok && pens == nil {
 		pens = make([]float32, len(bounds))
 		if len(bounds) > 33 {
@@ -548,25 +608,73 @@ func (e *clusterEngine) measureClusters(out []cluster, text []rune, bounds []int
 				pens[k] = max(through-alone, pens[k-1])
 			}
 		}
+		wp.at = pens
 	}
 	if !ok {
 		if len(e.words) > 1<<14 {
 			clear(e.words)
 		}
-		e.words[key] = pens
+		e.words[key] = wp
 	}
-	for k := 1; k < len(bounds); k++ {
-		c := cluster{
-			start: bounds[k-1], end: bounds[k], font: f,
-			advance: max(pens[k]-pens[k-1], 0) + spacing, level: level,
-			text: string(text[bounds[k-1]:bounds[k]]),
+	for k := 1; k < len(bounds); {
+		// The host lays a ligature out as one glyph: the clusters the
+		// font joined are drawn together, from the first's pen to the
+		// last's end, or each would draw alone as the letters the font
+		// replaced and the next one overlap them.
+		j := k + 1
+		for wp.host && pens[k] > pens[k-1] && j < len(bounds) && pens[j] == pens[j-1] && joinedByFont(text[bounds[j-1]]) {
+			j++
 		}
-		if isEmoji(text[bounds[k-1]:bounds[k]]) {
+		c := cluster{
+			start: bounds[k-1], end: bounds[j-1], font: f,
+			advance: max(pens[j-1]-pens[k-1], 0) + spacing*float32(j-k), level: level,
+			text: string(text[bounds[k-1]:bounds[j-1]]),
+		}
+		if isEmoji(text[bounds[k-1]:bounds[j-1]]) {
 			c.font = e.emojiFont(f)
 		}
 		out = append(out, c)
+		k = j
 	}
 	return out
+}
+
+// joinedByFont reports whether a cluster of no width, beginning with r, is
+// joined to the one before it: Minikin gives a ligature's whole advance to
+// its first character and none to the others (LayoutCore.cpp), as it gives
+// none to what has no width of its own, controls, formats, spaces and
+// marks, which are not.
+func joinedByFont(r rune) bool {
+	return !unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zs, unicode.Zl, unicode.Zp, unicode.M)
+}
+
+// penPositions returns the pen positions of the boundaries bounds of the
+// clusters of text, from the advance of each of its UTF-16 units as
+// Android's Paint.getTextRunAdvances gives them: Minikin puts a HarfBuzz
+// cluster's whole advance on its first unit and 0 on the rest, so a ligature
+// of two clusters, "->" joined into one glyph, has its width at the first
+// and none at the second (the pen is the same at both ends of the second).
+func penPositions(text []rune, bounds []int, adv []float64) []float32 {
+	// The advance of each rune, of its one or two units.
+	runeAdv := make([]float32, len(text))
+	u := 0
+	for i, r := range text {
+		n := max(utf16.RuneLen(r), 1)
+		for k := 0; k < n && u < len(adv); k++ {
+			runeAdv[i] += float32(adv[u])
+			u++
+		}
+	}
+	pens := make([]float32, len(bounds))
+	r := 0
+	var x float32
+	for k := 1; k < len(bounds); k++ {
+		for ; r < bounds[k] && r < len(runeAdv); r++ {
+			x += runeAdv[r]
+		}
+		pens[k] = x
+	}
+	return pens
 }
 
 // isEmoji reports whether a cluster is an emoji: a pictograph, a flag, or
