@@ -303,7 +303,8 @@ func (t *Theme) Rem(n float32) float32 {
 // themes take the desktop's: AccentHover, AccentPressed, Selection and
 // Focus are shades of a for the theme's appearance, lighter in the dark,
 // and AccentText is white, or near black on an accent as light as
-// yellow. An unset a keeps the theme's accent.
+// yellow. An AccentMark the theme sets stays as it is; one left zero
+// follows a. An unset a keeps the theme's accent.
 //
 //	c.SetTheme(ui.DarkTheme().WithAccent(c.Preferences().Accent))
 func (t *Theme) WithAccent(a style.Color) *Theme {

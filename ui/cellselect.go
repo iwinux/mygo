@@ -276,7 +276,7 @@ func (tb *TableElement[T, K]) styleCell(s *tableStrip, j int) {
 			}
 		}
 	case at:
-		// The border in the block's own color, the accent without one.
+		// The border in the block's own color, the accent's mark without one.
 		border = tb.look.Cell
 		if !border.IsSet() {
 			border = style.Palette.AccentMark
