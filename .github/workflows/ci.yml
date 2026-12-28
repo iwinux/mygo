@@ -483,7 +483,7 @@ jobs:
           }
           jstest ./internal/web ./internal/gpu/gl
           # The canvas engine's line breaking, with a canvas of its test's.
-          jstest -run 'TestCanvas|TestKeepWords|TestClusterRunHost' ./internal/text
+          jstest -run 'TestCanvas|TestKeepWords|TestClusterRunHost|TestClusterLigature|TestClusterText' ./internal/text
           # The router in the tab's URL and history, with a history of its test's.
           jstest -run 'TestRouterJS|TestRouterBrowser|TestRouterBasePath' ./ui
       # Main's jobs save GOCACHE for the next runs: only what they used.
