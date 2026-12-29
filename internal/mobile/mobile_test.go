@@ -100,6 +100,7 @@ func (a *app) HotkeyBound(int, string) {}
 func (a *app) Activated(bool)          {}
 func (a *app) DidBecomeActive()        {}
 func (a *app) DidResignActive()        {}
+func (a *app) DayChanged()             {}
 func (a *app) OpenURLs(urls []string) {
 	a.mu.Lock()
 	a.urls = append(a.urls, urls...)

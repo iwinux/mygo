@@ -2552,6 +2552,12 @@ object Event {
         w.bool(unsupported)
         return w.toByteArray()
     }
+    /** the local calendar day may have changed: midnight passed or the clock was set; a zone's change is TimeZoneChanged, which the host sends first, and then this */
+    @JvmStatic fun dayChanged(): ByteArray {
+        val w = WireWriter()
+        w.uvarint(73)
+        return w.toByteArray()
+    }
 }
 
 class BackgroundReply() {

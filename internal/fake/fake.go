@@ -1730,6 +1730,10 @@ func (power) IdleTime() time.Duration { return 42 * time.Second }
 // EmitPower simulates a power or session event.
 func (b *Backend) EmitPower(event string) { b.h.PowerEvent(event) }
 
+// EmitDayChanged simulates the system telling that the local day may have
+// changed.
+func (b *Backend) EmitDayChanged() { b.h.DayChanged() }
+
 type nowPlaying struct{ b *Backend }
 
 func (n nowPlaying) Set(info *platform.NowPlayingInfo) {

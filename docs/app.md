@@ -56,6 +56,7 @@ where:
 | `OnReady` | the app has launched; `WhenReady` also runs its function right away when the app is already ready |
 | `OnActivate(func(hasVisibleWindows bool))` | the app was activated again, e.g. by a click on its Dock icon (macOS) |
 | `OnDidBecomeActive`, `OnDidResignActive` | the app became, or stopped being, the active app |
+| `OnDayChanged` | the local calendar day may have changed: midnight passed, or the clock or the time zone was set (`time.Local` is the new zone by then). It may be told when the day is the same, so read the day yourself. macOS, Android and iOS only; a suspended phone app is told nothing meanwhile, so check the day on `OnDidBecomeActive` too |
 | `OnWindowCreated(func(w *mygo.Window))` | a window was created |
 | `OnWindowAllClosed` | the last window closed, unless the app is quitting |
 | `OnBeforeQuit(func(e *mygo.QuitEvent))` | a quit started, before the windows close; `e.PreventDefault()` cancels it, unless the OS ends the session (`e.SessionEnding`) |

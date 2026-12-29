@@ -184,6 +184,7 @@ func (b *Backend) Init(h platform.AppHandler, opts platform.AppOptions) error {
 	for _, name := range []string{"AppleLanguagePreferencesChangedNotification", "AppleTimePreferencesChangedNotification", "AppleDatePreferencesChangedNotification"} {
 		send(distributed, "addObserver:selector:name:object:", uintptr(b.delegate), uintptr(sel("localeChanged:")), uintptr(nsString(name)), 0)
 	}
+	observeDayChanges(b.delegate)
 	return nil
 }
 
@@ -395,6 +396,9 @@ func registerAppDelegate() {
 			if event := powerEvents[goString(send(n, "name"))]; event != "" {
 				theBackend.runOnMain(func() { theBackend.h.PowerEvent(event) })
 			}
+		}),
+		method("mygoDayNotification:", func(self id, _ objc.SEL, n id) {
+			theBackend.dayNotification(goString(send(n, "name")))
 		}),
 		method("mygoHandleQuitEvent:withReplyEvent:", func(self id, _ objc.SEL, event, reply id) {
 			theBackend.handleQuitEvent(event, reply)

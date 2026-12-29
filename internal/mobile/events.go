@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"strings"
 
+	"github.com/egoist/mygo/internal/localzone"
 	"github.com/egoist/mygo/internal/mobile/share"
 	"github.com/egoist/mygo/internal/mobile/wire"
 	"github.com/egoist/mygo/internal/platform"
@@ -80,9 +81,11 @@ func (b *Backend) handle(msg []byte) []byte {
 	case wire.EventTimeZoneChanged:
 		var e wire.TimeZoneChangedEvent
 		e.Decode(&r)
-		setTimeZone(e.ID)
+		localzone.Set(e.ID)
 		// What shows the time draws it again.
 		b.h.LocaleChanged()
+	case wire.EventDayChanged:
+		b.h.DayChanged()
 	case wire.EventOpenURLs:
 		var e wire.OpenURLsEvent
 		e.Decode(&r)
