@@ -291,6 +291,10 @@ type AppHandler interface {
 	// LocaleChanged is called when the languages the user prefers, or the
 	// regional formats, may have changed, on the systems that report it.
 	LocaleChanged()
+	// DayChanged is called when the local calendar day may have changed:
+	// midnight passed, or the clock or the time zone was set. It may be called
+	// when the day is the same; the listener reads it.
+	DayChanged()
 	// PowerEvent is "suspend", "resume", "lock-screen" or "unlock-screen".
 	PowerEvent(event string)
 	// NetworkChanged reports the network's status, once Network.Watch was

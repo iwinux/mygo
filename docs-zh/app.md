@@ -35,6 +35,7 @@ MyGo 的每个函数和方法都可从任意 goroutine 安全调用：在主线�
 | `OnReady` | 应用已启动；应用已就绪时，`WhenReady` 也会立即运行它的函数 |
 | `OnActivate(func(hasVisibleWindows bool))` | 应用再次被激活，例如点击它的 Dock 图标（macOS） |
 | `OnDidBecomeActive`、`OnDidResignActive` | 应用成为或不再是活动应用 |
+| `OnDayChanged` | 本地日历日期可能已变：过了午夜，或系统时钟或时区被修改（此时 `time.Local` 已是新时区）。日期未变时也可能收到，所以请自行读取日期。仅 macOS、Android 和 iOS；挂起的手机应用在挂起期间收不到通知，所以也要在 `OnDidBecomeActive` 时检查日期 |
 | `OnWindowCreated(func(w *mygo.Window))` | 创建了一个窗口 |
 | `OnWindowAllClosed` | 最后一个窗口关闭，除非应用正在退出 |
 | `OnBeforeQuit(func(e *mygo.QuitEvent))` | 退出开始，在窗口关闭之前；`e.PreventDefault()` 取消它，除非操作系统结束会话（`e.SessionEnding`） |

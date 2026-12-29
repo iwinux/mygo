@@ -2786,6 +2786,12 @@ public enum Event {
         w.bool(unsupported)
         return w.buf
     }
+    /// the local calendar day may have changed: midnight passed or the clock was set; a zone's change is TimeZoneChanged, which the host sends first, and then this
+    public static func dayChanged() -> [UInt8] {
+        var w = WireWriter()
+        w.uvarint(73)
+        return w.buf
+    }
 }
 
 public struct BackgroundReply {

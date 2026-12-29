@@ -191,6 +191,7 @@ const (
 	EventOpenShare               = 70
 	EventStackPopAttempt         = 71
 	EventSiteDataDone            = 72
+	EventDayChanged              = 73
 )
 
 // AppInfo is the app's bundle and the system's settings, asked once at start.
@@ -3425,6 +3426,13 @@ func (m *SiteDataDoneEvent) Decode(r *Reader) {
 	m.Cookies = r.Strings()
 	m.Error = r.String()
 	m.Unsupported = r.Bool()
+}
+
+// DayChangedEvent is the local calendar day may have changed: midnight passed or the clock was set; a zone's change is TimeZoneChanged, which the host sends first, and then this.
+type DayChangedEvent struct {
+}
+
+func (m *DayChangedEvent) Decode(r *Reader) {
 }
 
 // EventWaits reports whether the host waits for the reply of event op.

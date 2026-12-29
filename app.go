@@ -95,6 +95,7 @@ type Application struct {
 	onActivate        listeners[func(bool)]
 	onDidBecomeActive listeners[func()]
 	onDidResignActive listeners[func()]
+	onDayChanged      listeners[func()]
 	onOpenURL         listeners[func(string)]
 	onOpenFile        listeners[func(string)]
 	onOpenFiles       listeners[func([]string)]
@@ -704,6 +705,18 @@ func (a *Application) OnDidResignActive(fn func()) (off func()) {
 	return a.onDidResignActive.add(fn, false)
 }
 
+// OnDayChanged is called when the local calendar day may have changed:
+// midnight passed, the clock was set, or the time zone changed (time.Local is
+// the new zone by then). It may be called when the day is the same, as when
+// the clock is set forward an hour: the listener reads the day itself. Like
+// the other application events it is called on the main thread. It is told on
+// macOS, Android and iOS, and never on Windows, Linux and in browsers. A
+// suspended phone app is told nothing while it is suspended: check the day
+// when the app comes back too (OnDidBecomeActive).
+func (a *Application) OnDayChanged(fn func()) (off func()) {
+	return a.onDayChanged.add(fn, false)
+}
+
 // OnOpenURL is called when the application is asked to open a URL of a
 // scheme it handles: one listed in urlSchemes in mygo.config.ts or registered
 // with RegisterURLScheme. Register it before Run to receive the URL the app
@@ -871,6 +884,7 @@ func (appHandler) DidBecomeActive() {
 	fire(&App.onDidBecomeActive)
 }
 func (appHandler) DidResignActive() { fire(&App.onDidResignActive) }
+func (appHandler) DayChanged()      { fire(&App.onDayChanged) }
 func (appHandler) OpenURLs(urls []string) {
 	for _, u := range urls {
 		fire1(&App.onOpenURL, u)

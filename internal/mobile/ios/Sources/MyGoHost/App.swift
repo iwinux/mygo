@@ -343,6 +343,8 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
         nc.addObserver(self, selector: #selector(settingsChanged), name: UIContentSizeCategory.didChangeNotification, object: nil)
         nc.addObserver(self, selector: #selector(localeChanged), name: NSLocale.currentLocaleDidChangeNotification, object: nil)
         nc.addObserver(self, selector: #selector(timeZoneChanged), name: .NSSystemTimeZoneDidChange, object: nil)
+        nc.addObserver(self, selector: #selector(dayChanged), name: .NSCalendarDayChanged, object: nil)
+        nc.addObserver(self, selector: #selector(dayChanged), name: UIApplication.significantTimeChangeNotification, object: nil)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (_: RootViewController, _) in
             Go.send(Event.themeChanged())
         }
@@ -358,7 +360,11 @@ final class RootViewController: UIViewController, UIScrollViewDelegate {
     @objc func timeZoneChanged() {
         NSTimeZone.resetSystemTimeZone()
         Go.send(Event.timeZoneChanged(id: TimeZone.current.identifier))
+        // The zone is time.Local by now: a new zone may be another day.
+        Go.send(Event.dayChanged())
     }
+    // Midnight, or the clock was set: Go reads the day itself.
+    @objc func dayChanged() { Go.send(Event.dayChanged()) }
 
     @objc func keyboardChanged(_ n: Notification) {
         let duration = n.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0

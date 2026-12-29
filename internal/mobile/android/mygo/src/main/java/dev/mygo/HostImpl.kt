@@ -178,8 +178,18 @@ object HostImpl : HostCalls {
                 // As the system's zone changes, the default of Java keeps the old one.
                 java.util.TimeZone.setDefault(null)
                 Go.send(Event.timeZoneChanged(java.util.TimeZone.getDefault().id))
+                // The zone is time.Local by now: a new zone may be another day.
+                Go.send(Event.dayChanged())
             }
         }, android.content.IntentFilter(Intent.ACTION_TIMEZONE_CHANGED))
+        // The day rolled over, or the clock was set. ACTION_TIME_TICK would
+        // wake the app every minute for the same.
+        app.registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { Go.send(Event.dayChanged()) }
+        }, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+        })
         Os.setenv("HOME", files, true)
         Os.setenv("XDG_CONFIG_HOME", files, true)
         Os.setenv("XDG_CACHE_HOME", cache, true)

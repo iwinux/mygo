@@ -350,4 +350,5 @@ var events = []msg{
 
 	{name: "SiteDataDone", doc: "the answer to a call of a website data store: Cookies are ListCookies' lines; Unsupported tells the store cannot do what was asked",
 		args: []field{f("Req", "int"), f("Cookies", "strings"), f("Error", "string"), f("Unsupported", "bool")}},
+	{name: "DayChanged", doc: "the local calendar day may have changed: midnight passed or the clock was set; a zone's change is TimeZoneChanged, which the host sends first, and then this"},
 }
