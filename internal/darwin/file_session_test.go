@@ -35,7 +35,18 @@ func TestMain(m *testing.M) {
 	}
 	dir := os.Getenv("MYGO_TEST_FILE_DROP_DIR")
 	if dir == "" {
-		os.Exit(m.Run())
+		done := make(chan int, 1)
+		go func() {
+			done <- m.Run()
+		}()
+		for {
+			select {
+			case fn := <-testMainQueue:
+				fn()
+			case code := <-done:
+				os.Exit(code)
+			}
+		}
 	}
 	load()
 	var err error
