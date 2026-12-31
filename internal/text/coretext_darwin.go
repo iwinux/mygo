@@ -1144,6 +1144,13 @@ func (e *coreText) shapeText(text []rune, style Style, spans []Span, width float
 		if lines := e.wrapKept(kept, text, style, width); lines != nil {
 			return lines
 		}
+		if width > 0 && n > windowThreshold {
+			if from := windowsFrom(text, rtl); from > 0 && n > from {
+				if lines, ok := e.typesetWindowed(font, u16, index, text, style, spans, width, wholeWords, lang); ok {
+					return lines
+				}
+			}
+		}
 	}
 	var breaks []bool
 	keepWords := false
