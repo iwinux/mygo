@@ -1,0 +1,7 @@
+{
+  "name": "Text Android Test",
+  "identifier": "dev.mygo.text.androidtest",
+  "android": {
+    "abis": ["arm64-v8a", "x86_64"]
+  }
+}
