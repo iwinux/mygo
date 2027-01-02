@@ -291,3 +291,63 @@ func TestPaths(t *testing.T) {
 		t.Errorf("CachePath = %q, want %q", gotCache, wantCache)
 	}
 }
+
+// TestSourceHashCargoConfig checks that a crate's .cargo/config.toml and
+// .cargo/config enter SourceHash, so a change there does not serve a
+// build from the old configuration, while other .cargo contents and
+// hidden files stay out.
+func TestSourceHashCargoConfig(t *testing.T) {
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	crate := filepath.Join(dir, "rust")
+	write(filepath.Join(crate, "Cargo.toml"), "[package]\nname = \"x\"\n")
+	write(filepath.Join(crate, "src", "lib.rs"), "pub fn f() {}\n")
+	write(filepath.Join(crate, ".cargo", "config.toml"), "[build]\nrustflags = []\n")
+	b := &Build{Cargo: "./rust"}
+	h, err := SourceHash(crate, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A changed config changes the hash.
+	write(filepath.Join(crate, ".cargo", "config.toml"), "[build]\nrustflags = [\"-Ctarget-cpu=native\"]\n")
+	changed, err := SourceHash(crate, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changed == h {
+		t.Error("changing .cargo/config.toml did not change the hash")
+	}
+	// A file beside it that cargo does not read, and other hidden files,
+	// do not.
+	write(filepath.Join(crate, ".cargo", "registry", "index"), "cache")
+	write(filepath.Join(crate, ".cargo", "other"), "x")
+	write(filepath.Join(crate, ".hidden"), "x")
+	same, err := SourceHash(crate, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if same != changed {
+		t.Error("files .cargo does not use changed the hash")
+	}
+	// .cargo/config is cargo's older name, and counts too.
+	write(filepath.Join(crate, ".cargo", "config"), "[net]\noffline = true\n")
+	withConfig, err := SourceHash(crate, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withConfig == changed {
+		t.Error("adding .cargo/config did not change the hash")
+	}
+	write(filepath.Join(crate, ".cargo", "config"), "[net]\noffline = false\n")
+	if after, err := SourceHash(crate, b); err != nil || after == withConfig {
+		t.Errorf("changing .cargo/config: hash %s, %v; want changed from %s", after, err, withConfig)
+	}
+}
