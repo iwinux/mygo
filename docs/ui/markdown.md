@@ -353,7 +353,10 @@ images stay in a bounded cache. `markdown.FileImages(dir)` loads PNG, JPEG,
 GIF, and SVG files inside `dir` from relative paths, rejecting URLs with a
 scheme, absolute paths, and paths or symbolic links that leave `dir`. A
 paragraph containing only images displays them at their natural size, up to
-the width of the view, keeping their shape as they shrink:
+the width of the view, keeping their shape as they shrink. An image standing
+alone on a line of its own within a paragraph shows as one too, splitting the
+paragraph's text above and below it, as GitHub draws it; an image within a line
+of text shows its alt text:
 
 ```go
 opts.LoadImage = markdown.FileImages(filepath.Dir(docPath))
