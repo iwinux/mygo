@@ -273,6 +273,9 @@ func (e *engine) textsIn(id, root nodeID, out []nodeID) []nodeID {
 		}
 		return append(out, id)
 	}
+	if sc := x.scoped(); sc != nil && sc.off {
+		return out
+	}
 	if n.flags&(flagFocusable|flagClickable) != 0 && id != root {
 		return out // a control's text is the control's
 	}

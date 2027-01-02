@@ -57,6 +57,7 @@ func TestHighlightText(t *testing.T) {
 				Text(" text")
 			})
 			Text("Unselectable fox").Unselectable()
+			Box().Unselectable().Children(func() { Text("Unselectable box fox") })
 			Show(func() bool { return !hidden.Get() }, func() { Text("Shown fox") })
 			TextInput(NewSignal("an input's fox"))
 			Text(last)
@@ -162,5 +163,26 @@ func TestHighlightTextReveals(t *testing.T) {
 	tt.Advance(16 * time.Millisecond)
 	if r := box(t, tt, "A needle at the top."); r.Y < 0 || r.Y+r.H > 200 {
 		t.Errorf("back to the first match, its text is at %v, out of view", r)
+	}
+}
+
+// TestHighlightTextUnselectableRoot: a highlighter rooted on an
+// Unselectable container finds nothing inside it, including nested texts.
+func TestHighlightTextUnselectableRoot(t *testing.T) {
+	h := &TextHighlight{
+		Terms: func() []string { return []string{"fox"} },
+		Color: markRed,
+	}
+	tt := NewTester(func() {
+		Column().Unselectable().Children(func() {
+			Text("direct fox")
+			Box().Children(func() { Text("nested fox") })
+		}).HighlightText(h)
+	}, 400, 100)
+	t.Cleanup(tt.Close)
+	tt.Advance(16 * time.Millisecond)
+	tt.Advance(16 * time.Millisecond)
+	if red, blue := markFills(tt); h.Count() != 0 || len(red) != 0 || len(blue) != 0 {
+		t.Errorf("Unselectable root: count %d, %d marks, %d current; want 0", h.Count(), len(red), len(blue))
 	}
 }
