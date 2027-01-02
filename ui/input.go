@@ -236,10 +236,47 @@ func (e *engine) hit(p Point) nodeID {
 	return e.slopHit
 }
 
+// coarseHitTarget is the minimum hit target size in DIPs for interactive
+// controls when the window's primary pointing device is coarse
+// (Preferences.Pointer == PointerCoarse). Expanding hit testing via slop
+// leaves visual layouts and Theme.ControlHeight unchanged.
+const coarseHitTarget = 48
+
+// maxHitSlop returns the largest distance past any node's box that hit
+// testing needs to search for a hit slop.
+func (e *engine) maxHitSlop() float32 {
+	d := e.styles.slop
+	if e.prefs.Pointer == PointerCoarse && !e.noCoarseSlop {
+		d = max(d, coarseHitTarget/2)
+	}
+	return d
+}
+
+// coarseTarget reports whether id is an interactive control whose hit
+// area should expand to at least coarseHitTarget in each dimension under
+// a coarse primary pointer.
+func (e *engine) coarseTarget(id nodeID, r Rect) bool {
+	if r.W <= 0 || r.H <= 0 || (r.W >= coarseHitTarget && r.H >= coarseHitTarget) {
+		return false
+	}
+	n := e.n(id)
+	if n.flags&(flagClickable|flagFocusable|flagTextInput) == 0 || e.disabledIn(id, 0) {
+		return false
+	}
+	x := e.ext[id]
+	if n.kind == kindText {
+		return n.flags&flagTextInput != 0 || x != nil && x.role == RoleLink
+	}
+	if x != nil && (x.pointerOnly || x.scoped() != nil && x.onClick == nil && n.flags&(flagFocusable|flagTextInput) == 0) {
+		return false
+	}
+	return true
+}
+
 // slopAt returns the node hit finds at p where p is in its hit slop, past
 // its box, 0 where hit finds another or none.
 func (e *engine) slopAt(p Point) nodeID {
-	if e.styles.slop == 0 {
+	if e.maxHitSlop() == 0 {
 		return 0
 	}
 	under := e.hitScroller
@@ -252,9 +289,10 @@ func (e *engine) slopAt(p Point) nodeID {
 }
 
 // offerSlop has id, whose box r does not hold p, take the pointer there
-// if p is in its hit slop (s.HitSlop) and nothing else takes it: of those
-// whose slops hold p, the one whose box is nearest. What is inside an
-// element comes before it, as it does where both their boxes hold p.
+// if p is in its hit slop (s.HitSlop, or the minimum target under a
+// coarse primary pointer) and nothing else takes it: of those whose
+// slops hold p, the one whose box is nearest. What is inside an element
+// comes before it, as it does where both their boxes hold p.
 func (e *engine) offerSlop(id nodeID, p Point, r Rect) {
 	n := e.n(id)
 	if e.slopHit != 0 || n.kind == kindRun ||
@@ -263,6 +301,17 @@ func (e *engine) offerSlop(id nodeID, p Point, r Rect) {
 	}
 	s := &e.style(id).HitSlop
 	l, t, rr, b := max(s.Left, 0), max(s.Top, 0), max(s.Right, 0), max(s.Bottom, 0)
+	if e.prefs.Pointer == PointerCoarse && !e.noCoarseSlop && e.coarseTarget(id, r) {
+		if dx := (coarseHitTarget - r.W) / 2; dx > 0 {
+			l, rr = max(l, dx), max(rr, dx)
+		}
+		if dy := (coarseHitTarget - r.H) / 2; dy > 0 {
+			t, b = max(t, dy), max(b, dy)
+		}
+	}
+	if l == 0 && t == 0 && rr == 0 && b == 0 {
+		return
+	}
 	if !(Rect{r.X - l, r.Y - t, r.W + l + rr, r.H + t + b}).Contains(p) || !e.takesAt(id, p, r) {
 		return
 	}
@@ -319,14 +368,14 @@ func (e *engine) hitIn(id nodeID, p Point, ox, oy float32) nodeID {
 	} else if !in {
 		if n.first == 0 || n.flags&(flagOverflows|flagPosed|flagMoving) == 0 {
 			// Nothing in it reaches p, but for a slop.
-			if d := e.styles.slop; d == 0 || !(Rect{x - d, y - d, n.w + 2*d, n.h + 2*d}).Contains(p) {
+			if d := e.maxHitSlop(); d == 0 || !(Rect{x - d, y - d, n.w + 2*d, n.h + 2*d}).Contains(p) {
 				return 0
 			}
 		}
 		if st := e.style(id); st.clips() && !st.clipTo(Rect{x, y, n.w, n.h}).Contains(p) {
 			// What is inside it, slops included, stops at its clip; its
 			// own slop does not.
-			if e.styles.slop > 0 {
+			if e.maxHitSlop() > 0 {
 				was, dist := e.slopHit, e.slopDist
 				e.slopHit = 0
 				e.offerSlop(id, p, Rect{x, y, n.w, n.h})
@@ -371,7 +420,8 @@ func (e *engine) hitIn(id nodeID, p Point, ox, oy float32) nodeID {
 		if fi.row {
 			coord = p.X - cx
 		}
-		a, b := flowRange(fi.spans, coord-e.styles.slop, math.Nextafter32(coord+e.styles.slop, float32(math.Inf(1))))
+		d := e.maxHitSlop()
+		a, b := flowRange(fi.spans, coord-d, math.Nextafter32(coord+d, float32(math.Inf(1))))
 		for i := b - 1; i >= a; i-- {
 			if h := e.hitIn(fi.spans[i].id, p, cx, cy); h != 0 {
 				return h
@@ -402,7 +452,7 @@ func (e *engine) hitIn(id nodeID, p Point, ox, oy float32) nodeID {
 			e.hitScroller = id
 		}
 	}
-	if e.styles.slop > 0 {
+	if e.maxHitSlop() > 0 {
 		if !in && n.kind != kindGroup {
 			e.offerSlop(id, p, box)
 		}

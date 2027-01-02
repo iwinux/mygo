@@ -205,8 +205,10 @@ type engine struct {
 	// hitOver tells hitIn that the pointer is over the box of a node
 	// inside the one it tests, which takes the pointer though it takes
 	// no press, as a label out of its clickable row's box: the press goes
-	// to the row.
-	hitOver bool
+	// to the row. noCoarseSlop suppresses coarseHitTarget during
+	// nearestPressable's ring probes so touchReach does not stack on it.
+	hitOver      bool
+	noCoarseSlop bool
 	// slopHit is the element hitIn found in whose hit slop (s.HitSlop)
 	// the pointer is, the nearest, and slopDist how far its box is, squared.
 	slopHit  nodeID

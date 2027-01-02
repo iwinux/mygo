@@ -140,6 +140,14 @@ follow the larger box. A neighbour still takes the pointer in its own box,
 and between two slops the nearer element takes it; over a clickable row the
 element is in, the slop is the element's. An ancestor that clips
 (`s.Overflow`) cuts it, and with `HitTest`, `fn` decides in the slop as well.
+When the window's primary pointing device is coarse
+(`Preferences.Pointer == ui.PointerCoarse`, as on phones and tablets),
+enabled clickable, focusable, text-input and link elements smaller than
+48 DIPs (excluding plain selectable text) automatically expand their hit
+slop to at least 48×48 DIPs without changing their laid-out size. Coarse
+slop uses the same nearer-box rule as `s.HitSlop` (ties go to the topmost
+element), so a point inside an explicit `s.HitSlop` can go to a nearer or
+equidistant coarse-sloped neighbour.
 
 ```go
 var last ui.Point

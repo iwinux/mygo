@@ -859,6 +859,8 @@ func (f *fingers) nearestPressable(x, y float32) (dx, dy float32) {
 	if takes(x, y) || f.overScroller(x, y) {
 		return 0, 0
 	}
+	e.noCoarseSlop = true
+	defer func() { e.noCoarseSlop = false }()
 	for _, o := range pressableOffsets {
 		if takes(x+o[0], y+o[1]) {
 			return o[0], o[1]

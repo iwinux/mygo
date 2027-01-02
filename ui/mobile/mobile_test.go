@@ -1559,6 +1559,79 @@ func TestSwitchRightToLeft(t *testing.T) {
 	}
 }
 
+// A mobile Switch takes a finger under a coarse primary pointer over at least
+// 48 DIPs high while keeping the system's visual size; under a fine primary
+// pointer (including a touchscreen laptop with AnyPointer == PointerCoarse),
+// its hit area is its visual box alone.
+func TestSwitchTouchTarget(t *testing.T) {
+	prev := Current()
+	t.Cleanup(func() { SetLook(prev) })
+	coarse := ui.TesterOptions{Preferences: ui.Preferences{
+		Pointer: ui.PointerCoarse, AnyPointer: ui.PointerCoarse, NoHover: true, NoAnyHover: true,
+	}}
+	laptop := ui.TesterOptions{Preferences: ui.Preferences{
+		Pointer: ui.PointerFine, AnyPointer: ui.PointerCoarse,
+	}}
+	for _, look := range []Look{Material, Cupertino} {
+		SetLook(look)
+		want := ui.Rect{W: 52, H: 32}
+		if look == Cupertino {
+			want = ui.Rect{W: 51, H: 31}
+		}
+		var desktop ui.Rect
+		for _, tc := range []struct {
+			name   string
+			opts   ui.TesterOptions
+			coarse bool
+		}{
+			{"desktop", ui.TesterOptions{}, false},
+			{"touchscreen-laptop", laptop, false},
+			{"phone", coarse, true},
+		} {
+			on := ui.NewSignal(false)
+			tt := ui.NewTesterWith(func() {
+				ui.Column().Style(style.Padding(40)).Children(func() { Switch(on, "Wi-Fi") })
+			}, 300, 200, tc.opts)
+			advance(tt, time.Second)
+			r, ok := tt.Find("Wi-Fi")
+			if !ok {
+				t.Fatal("no switch")
+			}
+			if r.W != want.W || r.H != want.H {
+				t.Errorf("%v (%s): the switch's box is %vx%v, want %vx%v", look, tc.name, r.W, r.H, want.W, want.H)
+			}
+			if tc.name == "desktop" {
+				desktop = r
+			} else if r != desktop {
+				t.Errorf("%v (%s): the switch is at %v, on desktop %v", look, tc.name, r, desktop)
+			}
+			tt.Close()
+			c := r.Center()
+			for _, p := range []ui.Point{
+				{X: c.X - 23.5, Y: c.Y - 23.5}, {X: c.X + 23.5, Y: c.Y - 23.5},
+				{X: c.X - 23.5, Y: c.Y}, {X: c.X + 23.5, Y: c.Y},
+				{X: c.X - 23.5, Y: c.Y + 23.5}, {X: c.X + 23.5, Y: c.Y + 23.5},
+				{X: c.X, Y: c.Y - 23.5}, {X: c.X, Y: c.Y + 23.5},
+			} {
+				on := ui.NewSignal(false)
+				tt := ui.NewTesterWith(func() {
+					ui.Column().Style(style.Padding(40)).Children(func() { Switch(on, "Wi-Fi") })
+				}, 300, 200, tc.opts)
+				advance(tt, time.Second)
+				tt.ClickAt(p)
+				if tc.coarse || desktop.Contains(p) {
+					if !on.Peek() {
+						t.Errorf("%v (%s): a tap on the switch at %v did not turn it on", look, tc.name, p)
+					}
+				} else if on.Peek() {
+					t.Errorf("%v (%s): %v turned the switch on outside its box", look, tc.name, p)
+				}
+				tt.Close()
+			}
+		}
+	}
+}
+
 // Material rows add an Ink OnPointer listener for press ripples without
 // claiming drags: swiping a SwipeRow or dismissing a Sheet starting on one
 // still drags the container, while a Slider inside a SwipeRow keeps its
