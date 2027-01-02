@@ -385,7 +385,7 @@ func (ed *editor) run(cmd Command) bool {
 		ed.goTo.show(ed)
 		return true
 	case ScrollCursorCenter:
-		if cr, ok := ed.caretRect(ed.primary().head); ok {
+		if cr, ok := ed.caretRect(ed.caretOffset(ed.primary())); ok {
 			ed.setScroll(float64(cr.Y) - float64(ed.viewH-min(cr.H, ed.viewH))/2)
 		}
 		return true

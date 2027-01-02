@@ -4,6 +4,7 @@ import (
 	"hash/maphash"
 	"math"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -845,6 +846,36 @@ func (ed *editor) hiddenLines() []lineSpan {
 // rowTop returns the top of line's rows in the content.
 func (ed *editor) rowTop(line int) float64 { return ed.view.heights.geometry(line).rows }
 
+// caretOffset returns the byte offset where s's caret sits: a block or
+// underline caret on a forward non-empty selection covers the grapheme
+// (or replacement) before s.head rather than the character after it.
+func (ed *editor) caretOffset(s sel) int {
+	if (ed.o.cursorShape == CursorBlock || ed.o.cursorShape == CursorUnderline) && s.head > s.anchor {
+		head, _ := ed.view.passHidden(s.head, false)
+		at := graphemeLeft(ed.view.text, head)
+		at = ed.overReplacements(head, at)
+		return max(s.anchor, at)
+	}
+	return s.head
+}
+
+// caretsIn narrows ordered selections to those whose caretOffset falls
+// in [a, z]. Because s.start() <= caretOffset(s) <= s.end(), caretOffset
+// is non-decreasing across non-overlapping selections.
+func (ed *editor) caretsIn(a, z int) []sel {
+	sels := ed.sels
+	if len(sels) <= 1 {
+		return sels
+	}
+	if ed.o.cursorShape != CursorBlock && ed.o.cursorShape != CursorUnderline {
+		return selectionHeadsIn(sels, a, z)
+	}
+	i := sort.Search(len(sels), func(i int) bool { return ed.caretOffset(sels[i]) >= a })
+	sels = sels[i:]
+	j := sort.Search(len(sels), func(i int) bool { return ed.caretOffset(sels[i]) > z })
+	return sels[:j]
+}
+
 // caretRect returns the rectangle of the caret at off, in the content,
 // and whether its line shows.
 func (ed *editor) caretRect(off int) (ui.Rect, bool) {
@@ -1149,13 +1180,14 @@ func (ed *editor) doReveal() {
 	ed.reveal, ed.keepScrollX = revealNone, false
 	s := ed.primary()
 	v := &ed.view
-	line := v.text.LineOf(s.head)
+	off := ed.caretOffset(s)
+	line := v.text.LineOf(off)
 	// Unfold the line the caret is on.
 	if v.heights.isHidden(line) {
 		ed.unfoldLine(line)
 		v.heights.setHidden(ed.hiddenLines())
 	}
-	cr, ok := ed.caretRect(s.head)
+	cr, ok := ed.caretRect(off)
 	if !ok {
 		return
 	}

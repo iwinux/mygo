@@ -499,7 +499,7 @@ func (ed *editor) keepShapes(first, last int) {
 	v := &ed.view
 	h := &v.heights
 	numbers := ed.numbersOn() && ed.gutterW > 0
-	cur := v.text.LineOf(ed.primary().head)
+	cur := v.text.LineOf(ed.caretOffset(ed.primary()))
 	for line := first; line <= last && line < h.n; line++ {
 		g := h.geometry(line)
 		if g.hidden {
@@ -1015,24 +1015,25 @@ func (ed *editor) overlayKey() uint64 {
 			a, z = ed.view.text.LineStart(ed.shown[0]), ed.view.text.LineEnd(ed.shown[1])
 		}
 		for _, s := range ed.sels {
-			if visibleOnly && (s.head < a || s.head > z) {
+			off := ed.caretOffset(s)
+			if visibleOnly && (off < a || off > z) {
 				// These carets neither paint nor mark the scrollbar.
 				// Keep their line and shape measurements, but do not
 				// calculate geometry just to hash an invisible caret.
-				ed.keepOffscreenCaret(s.head)
+				ed.keepOffscreenCaret(off)
 				continue
 			}
-			cr, ok := ed.caretRect(s.head)
+			cr, ok := ed.caretRect(off)
 			if ed.o.smoothCaret {
 				h.int(s.id)
-				h.int(s.head)
+				h.int(off)
 				h.bool(s.empty())
 			}
 			h.bool(ok)
 			h.f32(cr.X)
 			h.f32(cr.Y)
 			h.f32(cr.H)
-			h.bool(s.head > s.anchor)
+			h.bool(off == s.head && s.head > s.anchor)
 		}
 	}
 	h.f64(ed.scrollMax())

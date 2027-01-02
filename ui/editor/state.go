@@ -328,11 +328,14 @@ const (
 	// CursorBar is a bar before the character at the caret.
 	CursorBar CursorShape = iota
 	// CursorBlock covers the character after the caret, a space's width
-	// at the end of a line, translucent so that the character shows. An
-	// editor without the keyboard focus outlines it, as Vim's and Zed's
-	// do.
+	// at the end of a line, translucent so that the character shows. On a
+	// forward non-empty selection (Head > Anchor) it covers the grapheme
+	// before Head instead, as Vim's visual mode does; a backward selection
+	// keeps it at Head. An editor without the keyboard focus outlines it,
+	// as Vim's and Zed's do.
 	CursorBlock
-	// CursorUnderline underlines the character after the caret.
+	// CursorUnderline underlines the character after the caret, or the
+	// grapheme before Head on a forward non-empty selection (Head > Anchor).
 	CursorUnderline
 	// CursorNone hides the carets without arming the blink timer, as
 	// when the app draws its own carets over the editor.
