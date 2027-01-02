@@ -93,33 +93,14 @@ func utf16Index(text []rune, i int) int {
 
 // pens lays the word out whole and sums the advances of its clusters'
 // UTF-16 units, as Minikin gives them: kerning between clusters goes to
-// the one before.
+// the one before, and a ligature's width to the first of its clusters.
 func (e *paintEngine) pens(f *Font, text []rune, bounds []int, noKern bool) []float32 {
 	s := e.spec(f)
 	adv := mobile.TextAdvances(s.family, float64(s.size), s.weight, s.italic, noKern, string(text), false)
 	if len(adv) == 0 {
 		return nil
 	}
-	// The advance of each rune, of its one or two units.
-	runeAdv := make([]float32, len(text))
-	u := 0
-	for i, r := range text {
-		n := max(utf16.RuneLen(r), 1)
-		for k := 0; k < n && u < len(adv); k++ {
-			runeAdv[i] += float32(adv[u])
-			u++
-		}
-	}
-	pens := make([]float32, len(bounds))
-	r := 0
-	var x float32
-	for k := 1; k < len(bounds); k++ {
-		for ; r < bounds[k] && r < len(runeAdv); r++ {
-			x += runeAdv[r]
-		}
-		pens[k] = x
-	}
-	return pens
+	return penPositions(text, bounds, adv)
 }
 
 func (e *paintEngine) glyph(f *Font, id uint32, scale, dx float32, _ Shade, _ bool) bitmap {
