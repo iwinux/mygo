@@ -558,6 +558,81 @@ func TestCoreTextWrapFuzz(t *testing.T) {
 	}
 }
 
+// A long single-line text breaks by suggesting lines within bounded windows:
+// a suggestion past typesetterLimit would scan the rest of a long typesetter
+// at each line, which is quadratic in the line's length.
+func TestCoreTextLongLineSuggestsInBoundedWindows(t *testing.T) {
+	s := newSystem()
+	s.engine()
+	orig := ct.suggestLineBreak
+	if orig == nil {
+		t.Fatal("Core Text is not loaded")
+	}
+	maxStart := 0
+	ct.suggestLineBreak = func(ts uintptr, start int, width float64) int {
+		if start > maxStart {
+			maxStart = start
+		}
+		return orig(ts, start, width)
+	}
+	defer func() { ct.suggestLineBreak = orig }()
+	text := strings.Repeat("a", 200*1024)
+	l := s.Layout(Params{Text: text, Style: Style{Size: 14}, Width: 300})
+	if len(l.Lines) == 0 || l.Lines[len(l.Lines)-1].End != len(text) {
+		t.Fatalf("%d lines do not cover the text", len(l.Lines))
+	}
+	if maxStart == 0 {
+		t.Fatal("no line break was suggested")
+	}
+	if maxStart >= typesetterLimit {
+		t.Fatalf("suggested a line at %d units into its typesetter, want under %d", maxStart, typesetterLimit)
+	}
+}
+
+// Long lines of varied scripts keep the break positions Core Text gives on
+// one typesetter: lines at spaces, mid-word, in CJK, emoji, mixed bidi, and
+// when a line ends with spaces.
+func TestCoreTextLongLineBreaks(t *testing.T) {
+	cases := []struct {
+		name string
+		text string
+	}{
+		{"latin with spaces", strings.Repeat("The quick brown fox jumps over the lazy dog. ", 100)},
+		{"one long word", strings.Repeat("a", 8000)},
+		{"CJK", strings.Repeat("中文没有空格标点“如此”数字123和English混排。", 150)},
+		{"emoji", strings.Repeat("a😀🎉👩‍👩‍👧‍👦e\u0301 b ", 150)},
+		{"mixed bidi", strings.Repeat("Hello مرحبا بالعالم שלום עולם world 123 ", 100)},
+		{"line ending in spaces", strings.Repeat("word   ", 100) + "end"},
+		{"trailing spaces", strings.Repeat("word ", 100) + "   "},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s := newSystem()
+			l := s.Layout(Params{Text: c.text, Style: Style{Size: 14}, Width: 300})
+			r := []rune(c.text)
+			ref := newSystem()
+			ref.mu.Lock()
+			e := ref.engine().(*coreText)
+			style := Style{Size: 14}
+			font := e.ctFont(style)
+			e.u16, e.index = appendUTF16(e.u16[:0], e.index[:0], r)
+			ts := e.newTypesetter(font, e.u16, r, style, nil, false, "")
+			e.u16, e.index = appendUTF16(e.u16[:0], e.index[:0], r)
+			want := cloneLines(e.typesetLines(ts, 0, len(e.u16), 300, nil, false, false, e.index, style.Italic))
+			ct.release(ts)
+			ref.mu.Unlock()
+			if len(l.Lines) != len(want) {
+				t.Fatalf("%d lines, Core Text has %d", len(l.Lines), len(want))
+			}
+			for i := range want {
+				if l.Lines[i].Start != want[i].start || l.Lines[i].End != want[i].end {
+					t.Fatalf("line %d is [%d,%d), Core Text has [%d,%d)", i, l.Lines[i].Start, l.Lines[i].End, want[i].start, want[i].end)
+				}
+			}
+		})
+	}
+}
+
 // report tells the first line where wrapped text differs from Core Text's.
 func report(t *testing.T, text []rune, style Style, width float32, got, want []shapedLine) {
 	t.Helper()

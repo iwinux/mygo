@@ -87,3 +87,19 @@ func sizeName(n int) string {
 	}
 	return strconv.Itoa(n>>10) + "KiB"
 }
+
+// BenchmarkCoreTextLongLine wraps one long unbroken line of n bytes, as a
+// note holding a huge token or URL, on a fresh system so the first wrapping
+// and its check against Core Text are measured too.
+func BenchmarkCoreTextLongLine(b *testing.B) {
+	for _, n := range []int{50 << 10, 100 << 10, 200 << 10} {
+		text := strings.Repeat("a", n)
+		b.Run(sizeName(n), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				s := newSystem()
+				s.Layout(Params{Text: text, Style: Style{Size: 14}, Width: 300})
+			}
+		})
+	}
+}

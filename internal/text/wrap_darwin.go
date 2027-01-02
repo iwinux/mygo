@@ -92,6 +92,13 @@ func (e *coreText) wrapKept(kept *keptTypesetter, text []rune, style Style, widt
 	limit := float64(width) + 1.0/1024
 	var lines []shapedLine
 	mark := len(e.shapeScratch.lines)
+	indexed := false
+	var win wrapWindow
+	if n > windowThreshold {
+		win.e, win.kept, win.text, win.style = e, kept, text, style
+		defer win.release()
+	}
+	prev := 0
 	for start := 0; start < n; {
 		end, pen, plain := start, w.pens[start], true
 		for i := start; i < n; {
@@ -99,12 +106,25 @@ func (e *coreText) wrapKept(kept *keptTypesetter, text []rune, style Style, widt
 			word := i
 			for i < n && text[i] != ' ' {
 				i++
+				if w.pens[i]-pen > limit {
+					// Past the line's width: do not scan a long word to its end.
+					break
+				}
 			}
 			fits := w.pens[i]-pen <= limit
-			plain = plainWord(text[word:i])
 			if !fits {
+				// Only the word after words that fit is checked whole: the
+				// first word does not need it, and a long word is not scanned
+				// again at each line of itself.
+				if end > start {
+					for i < n && text[i] != ' ' {
+						i++
+					}
+					plain = plainWord(text[word:i])
+				}
 				break
 			}
+			plain = plainWord(text[word:i])
 			for i < n && text[i] == ' ' {
 				i++
 			}
@@ -112,15 +132,25 @@ func (e *coreText) wrapKept(kept *keptTypesetter, text []rune, style Style, widt
 		}
 		if end == start || end < n && !plain {
 			// The first word does not fit, or the next may break inside.
-			count := max(ct.suggestLineBreak(kept.typesetter, start, limit), 1)
+			var count int
+			if n > windowThreshold {
+				count = win.suggest(start, prev, limit)
+			} else {
+				// A short text's kept typesetter breaks its lines cheaply; a
+				// window would build and release one for each layout.
+				count = max(ct.suggestLineBreak(kept.typesetter, start, limit), 1)
+			}
 			line := ct.typesetterCreateLine(kept.typesetter, cfRange{start, count})
 			if line == 0 {
 				return nil
 			}
-			e.index = runeIndex(e.index, n)
+			if !indexed {
+				e.index = runeIndex(e.index, n)
+				indexed = true
+			}
 			lines = e.addLine(mark, e.line(line, e.index, n, style.Italic))
 			ct.release(line)
-			start += count
+			prev, start = start, start+count
 			continue
 		}
 		glyphs := e.glyphRoom(end - start)
@@ -132,12 +162,28 @@ func (e *coreText) wrapKept(kept *keptTypesetter, text []rune, style Style, widt
 		}
 		line := shapedLine{start: start, end: end, runs: e.addRun(len(e.shapeScratch.runs), shapedRun{font: w.font, start: start, end: end, glyphs: glyphs})}
 		lines = e.addLine(mark, line)
-		start = end
+		prev, start = start, end
 	}
 	f.lines++
 	if f.checked < wrapCheckedFirst || f.lines%wrapCheckedEvery == 0 {
-		e.index = runeIndex(e.index, n)
-		shaped := e.typesetLines(kept.typesetter, 0, n, width, nil, false, false, e.index, style.Italic)
+		if !indexed {
+			e.index = runeIndex(e.index, n)
+			indexed = true
+		}
+		var shaped []shapedLine
+		// Check a long text over bounded typesetters too: one typesetter
+		// breaks its lines in time growing with where each starts, so
+		// checking a long line on it would scan it from its start at each line.
+		if n > windowThreshold {
+			u16 := make([]uint16, n)
+			for i, r := range text {
+				u16[i] = uint16(r)
+			}
+			shaped, _ = e.typesetWindowed(kept.font, u16, e.index, text, style, nil, width, false, "")
+		}
+		if shaped == nil {
+			shaped = e.typesetLines(kept.typesetter, 0, n, width, nil, false, false, e.index, style.Italic)
+		}
 		if !sameLines(lines, shaped) {
 			f.disagreed = true
 			return shaped
@@ -145,6 +191,67 @@ func (e *coreText) wrapKept(kept *keptTypesetter, text []rune, style Style, widt
 		f.checked++
 	}
 	return lines
+}
+
+// wrapWindow suggests Core Text's line breaks within a bounded window of a kept
+// plain Latin text. A line break on one typesetter costs more the further into
+// its typesetter it starts, so suggesting each line on the kept typesetter of a
+// long line rescans it from its start at each line. A window is short enough to
+// lay out as a short text, and starts at the line before so shaping sees the
+// context of the line before, as typesetWindowed does.
+type wrapWindow struct {
+	e        *coreText
+	kept     *keptTypesetter
+	text     []rune
+	style    Style
+	ts       uintptr
+	from, to int
+	u16      []uint16
+}
+
+func (w *wrapWindow) release() {
+	if w.ts != 0 {
+		ct.release(w.ts)
+		w.ts = 0
+	}
+}
+
+func (w *wrapWindow) suggest(start, prev int, limit float64) int {
+	n := len(w.text)
+	if w.ts != 0 && start >= w.from && start < w.to {
+		count := max(ct.suggestLineBreak(w.ts, start-w.from, limit), 1)
+		if start+count < w.to || w.to == n {
+			return count
+		}
+	}
+	w.release()
+	from := min(prev, start)
+	size := windowSize
+	for {
+		to := min(n, start+size)
+		if to-from > typesetterLimit {
+			// A line wider than a short typesetter lays out: ask the kept one.
+			return max(ct.suggestLineBreak(w.kept.typesetter, start, limit), 1)
+		}
+		w.u16 = growTo(w.u16, to-from)
+		for i, r := range w.text[from:to] {
+			w.u16[i] = uint16(r)
+		}
+		ts := w.e.newTypesetter(w.kept.font, w.u16[:to-from], w.text[from:to], w.style, nil, false, "")
+		if ts == 0 {
+			return max(ct.suggestLineBreak(w.kept.typesetter, start, limit), 1)
+		}
+		count := max(ct.suggestLineBreak(ts, start-from, limit), 1)
+		if start+count < to || to == n {
+			w.ts, w.from, w.to = ts, from, to
+			return count
+		}
+		ct.release(ts)
+		size *= 2
+		if size > n {
+			size = n
+		}
+	}
 }
 
 // measureWrappedLines counts the lines text wraps into at width using the
