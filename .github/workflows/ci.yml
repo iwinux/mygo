@@ -502,7 +502,7 @@ jobs:
           }
           jstest ./internal/web ./internal/gpu/gl ./plugins/preferences
           # The canvas engine's line breaking, with a canvas of its test's.
-          jstest -run 'TestCanvas|TestKeepWords|TestClusterRunHost|TestClusterLigature|TestClusterText' ./internal/text
+          jstest -run 'TestCanvas|TestKeepWords|TestClusterRunHost|TestClusterLigature|TestClusterText|TestClusterStandardLigature' ./internal/text
           # The router in the tab's URL and history, with a history of its test's.
           jstest -run 'TestRouterJS|TestRouterBrowser|TestRouterBasePath' ./ui
           # Text laid out again once a font loads, with a page of its test's.
@@ -719,6 +719,8 @@ jobs:
   # of every kind of value through a module's Swift on the iOS simulator
   # and its Kotlin on Android's emulator, in an app that runs the checks
   # of its tests (native/internal/roundtrip/app) and logs how they went.
+  # Android's emulator also runs internal/text/androidtest, which shows
+  # Android's Paint shaping standard ligatures as one cluster.
   phone-modules:
     name: Native modules on ${{ matrix.name }}
     needs: changes
@@ -791,7 +793,9 @@ jobs:
           restore-keys: gradle-${{ runner.os }}-
       - name: Build for Android
         if: runner.os == 'Linux'
-        run: go run ./cmd/mygo build -platform android/amd64 native/internal/roundtrip/app
+        run: |
+          go run ./cmd/mygo build -platform android/amd64 native/internal/roundtrip/app
+          go run ./cmd/mygo build -platform android/amd64 internal/text/androidtest
       # The action below downloads these once, and a download that breaks off
       # fails the job: it finds them here.
       - name: Download Android's emulator
@@ -817,3 +821,8 @@ jobs:
             adb shell monkey -p dev.mygo.roundtrip -c android.intent.category.LAUNCHER 1
             for i in $(seq 120); do adb logcat -d -s mygo:* > log.txt; if grep -qE 'roundtrip: (PASS|FAIL)' log.txt; then break; fi; sleep 2; done; grep 'roundtrip:' log.txt || true
             grep -q 'roundtrip: PASS' log.txt || { echo "process: $(adb shell pidof dev.mygo.roundtrip)"; adb logcat -d -b all | grep -E 'mygo| F | E AndroidRuntime| E Go '; exit 1; }
+            adb install -r internal/text/androidtest/dist/android/text-android-test-0.1.0.apk
+            adb logcat -c
+            adb shell am start -n dev.mygo.text.androidtest/dev.mygo.MyGoActivity
+            for i in $(seq 120); do adb logcat -d -s mygo:* > text.txt; if grep -qE 'text-android: (PASS|FAIL)' text.txt; then break; fi; sleep 2; done; grep 'text-android:' text.txt || true
+            grep -q 'text-android: PASS' text.txt || { echo "process: $(adb shell pidof dev.mygo.text.androidtest)"; adb logcat -d -b all | grep -E 'mygo| F | E AndroidRuntime| E Go '; exit 1; }

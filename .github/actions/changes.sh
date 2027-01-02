@@ -69,6 +69,7 @@ trap 'rm -rf "$tmp"' EXIT
 	GOOS=ios GOARCH=arm64 CGO_ENABLED=1 inputs ./native/internal/roundtrip/app
 	GOOS=ios GOARCH=arm64 CGO_ENABLED=1 inputs -test ./ui/video
 	GOOS=android GOARCH=amd64 CGO_ENABLED=1 inputs ./native/internal/roundtrip/app
+	GOOS=android GOARCH=amd64 CGO_ENABLED=1 inputs ./internal/text/androidtest
 	for os in darwin linux; do
 		GOOS=$os GOARCH=amd64 inputs ./cmd/mygo
 	done
@@ -89,7 +90,7 @@ done
 other() {
 	case $1 in
 	mobile) echo '^(internal/mobile/|plugins/[^/]+/(android|ios)/|plugins/[^/]+/mygo-plugin\.json$|examples/counter-native/)' ;;
-	phone_modules) echo '^(internal/mobile/|native/|internal/nativegen/|internal/nativelib/|plugins/sqlite/|ui/video/)' ;;
+	phone_modules) echo '^(internal/mobile/|native/|internal/nativegen/|internal/nativelib/|plugins/sqlite/|ui/video/|internal/text/androidtest/)' ;;
 	native) echo '^(native/|internal/nativegen/|internal/nativelib/|examples/rust-native/|examples/native-module/)' ;;
 	esac
 }
