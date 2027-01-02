@@ -364,6 +364,17 @@ by `mygo build` with `mygo_noinspector`) leave out its downloader and
   scheme handler, menu and tray targets. Only protocols that exist at run
   time are adopted (`WKScriptMessageHandler` is not registered, and WebKit
   does not need it).
+- **Input methods and chorded modifiers.** `MyGoApplication`, a subclass of
+  `NSApplication` registered at startup whose `sendEvent:` is overridden,
+  keeps an input method that toggles on a tap of Shift or Control alone
+  (RIME, Sogou) from taking a chord's modifier for a tap. `NSApplication`
+  hands every `flagsChanged:` event to the input method's session itself,
+  even when the surface never showed it the key between, as with input
+  methods off or a key the content handled. When such a key went down under
+  Shift or Control and the modifier is let go within 600 ms, the view is
+  told of the release at once and the input method only after that time,
+  through `NSApplication`'s own dispatch; a modifier pressed and let go
+  alone reaches it as before. It uses only public AppKit API.
 - **Overrides call super with `sendSuper`** (`sendSuperSize` for an
   `NSSize`), naming the class they are defined in, never purego's
   `objc.ID.SendSuper`: that resolves super from the object's class, which
