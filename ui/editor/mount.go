@@ -150,9 +150,19 @@ func (ed *editor) detach() {
 		ed.unwatch = nil
 	}
 	ed.stopBlink()
+	ed.focused = false
+	ed.caretsOn = false
+	ed.overlayPainted = 0
+	ed.bgPainted = 0
 	ed.caretGlide = nil
 	ed.gesture = gesture{}
 	ed.scrollbar = scrollbarDrag{}
+	if ed.complete.open() {
+		ed.complete.close()
+	}
+	if ed.markedActive {
+		ed.UnmarkText()
+	}
 	ed.root, ed.content, ed.overlay, ed.c = ui.Element{}, ui.Element{}, ui.Element{}, nil
 	ed.rows = nil
 }
